@@ -1,6 +1,6 @@
 # RoomScanner — Squad API Contract
 
-**Document Version:** 0.2  
+**Document Version:** 0.3 (CP proposals added)  
 **Prepared Date:** 20 November 2026  
 **Status:** Draft — Pending CP/PP Team Approval  
 **GitHub Organization:** `ISYS3461-ROOMSCANNER-SQUAD-UNICORN`  
@@ -287,6 +287,18 @@ Proposed error status codes:
 
 Both teams must agree on the final error codes before implementation.
 
+### 3.6 Allowed Classification Values
+
+> **CP proposal — pending PP agreement.** The two SRS files list different services, so both lists are merged so that neither team misses a requirement.
+
+| Field | Allowed values | Source |
+|---|---|---|
+| Provider type (`providerTypes`, `accommodationType`) | `Resort`, `Hotel`, `Motel/Hostel`, `Homestay` | PP §2.3, PP-SEARCH-S01 |
+| Bed type (`roomBedTypes`, `bedType`) | `Bunk Bed`, `Single/Twin Bed`, `Double Bed` | CP-SEARCH-S01 |
+| Services (`services`, `amenities`) | `Free WiFi`, `Private Bathroom`, `Air-conditioning`, `Facilities for Disabled Guests`, `Kitchen`, `Washing Machine`, `Pets Allowed` | CP-SEARCH-S02 + PP-ROOM-S06 |
+
+Values are case-sensitive exact strings in requests and responses.
+
 ---
 
 ## 4. API Overview
@@ -300,12 +312,15 @@ The exact paths and methods are design decisions rather than fixed SRS requireme
 | SEARCH-01 | POST | `/providers/search` | PP | CP |
 | SEARCH-02 | GET | `/providers/{providerId}/rooms` | PP | CP |
 | SEARCH-03 | GET | `/rooms/{roomId}` | PP | CP |
+| BOOK-00 | POST | `/bookings/quote` *(CP proposal)* | PP | CP |
 | BOOK-01 | POST | `/bookings` | PP | CP |
 | BOOK-02 | GET | `/bookings/{bookingId}` | PP | CP |
 | BOOK-03 | POST | `/bookings/{bookingId}/cancellation-requests` | PP | CP |
 | BOOK-04 | POST | `/booking-outcomes` | CP | PP |
+| BOOK-05 | GET | `/customers/{customerId}/bookings` *(CP proposal)* | PP | CP |
 | REVIEW-01 | POST | `/reviews/eligibility-check` | PP | CP |
 | RATING-01 | GET | `/providers/{providerId}/ratings` | CP | PP |
+| RATING-02 | POST | `/rating-summaries/batch` *(CP proposal)* | CP | PP |
 | DISCOUNT-01 | GET | `/rooms/{roomId}/discount-policy` | PP | CP |
 | MEMBER-01 | GET | `/customers/{customerId}/membership` | CP | PP |
 | EVENT-01 | POST | `/events/recommendation-requests` | PP | CP |
@@ -388,6 +403,21 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 | startingPricePerNight | Money or null |
 | amenities | string[] |
 | availableRoomQuantity | integer |
+| roomBedTypesOffered | string[] |
+| reviewCount | integer |
+| comments | CommentSummary[] |
+
+> **CP proposal — pending PP agreement.** PP-SEARCH-S02 requires provider summaries to include **offered room types, rating and comments**, so `roomBedTypesOffered`, `reviewCount` and `comments` are added. PP obtains `overallRating`, `reviewCount` and `comments` from CP through RATING-02.
+
+**CommentSummary** (3 most recent active reviews):
+
+| Field | Type |
+|---|---|
+| reviewId | string |
+| overallScore | integer (1–5) |
+| excerpt | string (first 200 characters) |
+| reviewerDisplayName | string (masked, e.g. `du***`) |
+| createdAt | string (timestamp) |
 
 #### Example Response
 
@@ -406,7 +436,18 @@ At Medium, room and service filters must support the SRS-required OR semantics.
         "currency": "VND"
       },
       "amenities": ["Free WiFi"],
-      "availableRoomQuantity": 3
+      "availableRoomQuantity": 3,
+      "roomBedTypesOffered": ["Double Bed"],
+      "reviewCount": 20,
+      "comments": [
+        {
+          "reviewId": "review-11",
+          "overallScore": 5,
+          "excerpt": "Good stay, friendly staff",
+          "reviewerDisplayName": "du***",
+          "createdAt": "2026-11-18T09:00:00Z"
+        }
+      ]
     }
   ],
   "nextCursor": null
@@ -424,6 +465,11 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 - Private provider account data must not be exposed.
 
 The teams must finalize the exact FTS grouping, OR-filter behavior, sorting and pagination rules.
+
+> **CP proposal — pending PP agreement.**
+
+- **FTS fields:** provider name, provider type, bed type names and service names.
+- **Filter combination:** values inside one filter (e.g. two `services`) are combined with OR; different filters and the keyword are combined with AND. This matches the SRS example in CP-SEARCH-M01 ("Single Bed Free WiFi Homestay" returns Homestay providers offering Single Bed **and** Free WiFi).
 
 **Related Requirements:** CP-SEARCH-S01/S02, CP-SEARCH-M01/M02/M03, PP-SEARCH-S01/S02, PP-SEARCH-M01/M02.
 
@@ -536,6 +582,11 @@ Path and query parameters:
 | imageUrls | string[] |
 | amenities | string[] |
 | discountPolicyId | string or null |
+| description | string |
+| branchAddress | string |
+| city | string |
+
+> **CP proposal — pending PP agreement.** `description`, `branchAddress` and `city` are added so the customer sees where the room is.
 
 #### Example Response
 
@@ -559,6 +610,70 @@ Path and query parameters:
   "discountPolicyId": "discount-7"
 }
 ```
+
+---
+
+### 5.3a BOOK-00 — Price Quote and Room Hold
+
+> **CP proposal — pending PP agreement.** This closes the "Important integration decision" in BOOK-01: a payment can no longer succeed for a room that has just been taken.
+
+**Provider:** PP
+**Consumer:** CP
+**Method:** POST
+**Endpoint:** `/partner/v1/bookings/quote`
+
+**Purpose:** Before payment, PP calculates the amount to charge (including any Premium discount from DISCOUNT-01) and **holds the requested rooms for 15 minutes** while the customer pays.
+
+#### Request Fields
+
+| Field | Type | Required |
+|---|---|---|
+| customerId | string | Yes |
+| roomId | string | Yes |
+| checkIn | string (date) | Yes |
+| checkOut | string (date) | Yes |
+| roomQuantity | integer | Yes |
+| adults | integer | Yes |
+| children | integer | Yes |
+
+PP verifies membership through MEMBER-01.
+
+#### Response Fields
+
+| Field | Type |
+|---|---|
+| quoteId | string |
+| expiresAt | string (timestamp) |
+| nights | integer |
+| subtotal | Money |
+| discount | Money |
+| total | Money |
+| discountPolicyId | string or null |
+| payeeMerchantId | string |
+
+#### Example Response
+
+```json
+{
+  "quoteId": "quote-301",
+  "expiresAt": "2026-11-20T08:15:00Z",
+  "nights": 2,
+  "subtotal": { "amount": 1000000, "currency": "VND" },
+  "discount": { "amount": 100000, "currency": "VND" },
+  "total": { "amount": 900000, "currency": "VND" },
+  "discountPolicyId": "discount-7",
+  "payeeMerchantId": "PAYPAL-MERCHANT-12"
+}
+```
+
+#### Business Rules
+
+- `roomQuantity <= adults + children`, otherwise rejected.
+- Held rooms are excluded from `availableQuantity` until the quote expires or is used.
+- CP charges exactly `total` to `payeeMerchantId` through the PayPal sandbox, then calls BOOK-01 with `quoteId`.
+- If the quote expires after payment but before BOOK-01: **pending decision**.
+
+**Related Requirements:** PP-DISCOUNT-S01/S02, CP-MONEY-M01, PP-MONEY-M01.
 
 ---
 
@@ -592,6 +707,13 @@ Provider Portal owns the authoritative reservation and inventory.
 | paymentReference | string | Yes | Successful sandbox payment reference |
 | payerOrderId | string | Yes | CP payment order reference |
 | discountPolicyId | string or null | No | Selected discount policy |
+| quoteId | string | Yes | Quote from BOOK-00 *(CP proposal)* |
+| customerEmail | string | Yes | Contact for the receptionist *(CP proposal)* |
+| customerPhone | string | Yes | International dialing code + digits *(CP proposal)* |
+| customerCountryOfResidence | string | Yes | As registered *(CP proposal)* |
+| payoutEmail | string | Yes | Customer's PayPal email for return payouts *(CP proposal)* |
+
+> **CP proposal — pending PP agreement.** PP-MONEY-M02 requires a separate provider-to-customer payout on cancellation, so PP needs the customer's payout destination. With the PayPal sandbox, PayPal Payouts sends money to an email address. Customer registration has no name field (CP §2.1); birthday and passport number are not sent (BE-M05). Payment sandbox: **PayPal**.
 
 #### Example Request
 
@@ -609,7 +731,12 @@ Provider Portal owns the authoritative reservation and inventory.
   "children": 0,
   "paymentReference": "sandbox-pay-555",
   "payerOrderId": "order-444",
-  "discountPolicyId": "discount-7"
+  "discountPolicyId": "discount-7",
+  "quoteId": "quote-301",
+  "customerEmail": "duy@example.com",
+  "customerPhone": "+84901234567",
+  "customerCountryOfResidence": "Vietnam",
+  "payoutEmail": "duy@example.com"
 }
 ```
 
@@ -718,6 +845,36 @@ Customer Portal must use authoritative booking information to display the requir
 
 ---
 
+### 5.5a BOOK-05 — List Bookings of a Customer
+
+> **CP proposal — pending PP agreement.**
+
+**Provider:** PP
+**Consumer:** CP
+**Method:** GET
+**Endpoint:** `/partner/v1/customers/{customerId}/bookings`
+
+**Purpose:** CP displays bookings in three groups — Pending & Active, Not Reviewed, Past (CP-BOOK-S02). CP keeps a local copy updated by BOOK-04 and uses this endpoint to re-sync from PP's authoritative data.
+
+#### Request Fields
+
+| Field | Type | Required |
+|---|---|---|
+| customerId | string | Yes |
+| cursor | string or null | No |
+| limit | integer | No |
+
+#### Response Fields
+
+| Field | Type |
+|---|---|
+| bookings | BookingStatusResponse[] (same fields as BOOK-02, plus providerId, providerName, roomId, roomName) |
+| nextCursor | string or null |
+
+**Related Requirements:** CP-BOOK-S02.
+
+---
+
 ### 5.6 BOOK-03 — Customer Cancellation Request
 
 **Provider:** PP  
@@ -782,6 +939,8 @@ The actual reservation cancellation and provider-side monetary operation are han
 - This payment is distinct from the original captured payment.
 - The operation must preserve original payment and return-payout references.
 - Customer Portal must not treat a pending payout as a completed return of money.
+
+> **CP proposal — pending PP agreement.** A customer may cancel a `PENDING_RECEPTIONIST` or `CONFIRMED` booking only **before the check-in date**; `reason` is optional. A later request is rejected with `422`.
 
 **Related Requirements:** CP-MONEY-M02/M03, PP-MONEY-M02/M03.
 
@@ -967,6 +1126,8 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 |---|---|
 | subcategory | string |
 | optionId | string |
+| starGroup | string (`1-2`, `3`, `4-5`) *(CP proposal)* |
+| label | string *(CP proposal — PP needs the text to display the option)* |
 | count | integer |
 | percentage | number |
 
@@ -998,6 +1159,8 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
     {
       "subcategory": "service",
       "optionId": "service-positive-1",
+      "starGroup": "4-5",
+      "label": "The food is delicious",
       "count": 12,
       "percentage": 60
     }
@@ -1006,7 +1169,8 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
     {
       "reviewId": "review-11",
       "overallScore": 5,
-      "comment": "Good stay"
+      "comment": "Good stay",
+      "reviewerDisplayName": "du***"
     }
   ],
   "nextCursor": null
@@ -1028,6 +1192,44 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 - Real-time rating synchronization is not required.
 
 The exact aggregation formulas, rounding and percentage denominators must be agreed.
+
+> **CP proposal — pending PP agreement.**
+
+- **Percentage denominator:** `percentage = count of reviews that selected the option / number of reviews that rated that subcategory × 100`.
+- **Reviewer display:** registration has no name field, so `reviewerDisplayName` is the first 2 characters of the email local part + `***`. No email or phone is returned.
+
+---
+
+### 5.9a RATING-02 — Rating Summaries for Many Providers
+
+> **CP proposal — pending PP agreement.**
+
+**Provider:** CP
+**Consumer:** PP
+**Method:** POST
+**Endpoint:** `/partner/v1/rating-summaries/batch`
+
+**Purpose:** SEARCH-01 returns rating and comments for every provider (PP-SEARCH-S02), and EVENT-02 needs ratings to pick the top two (PP-EVENT-S02). Ratings are owned by CP and must not be recalculated by PP (PP-RATING-S01), so PP requests them for many providers in one call.
+
+#### Request Fields
+
+| Field | Type | Required |
+|---|---|---|
+| providerIds | string[] (max 50) | Yes |
+
+#### Response Fields
+
+| Field | Type |
+|---|---|
+| summaries | object[] |
+| summaries[].providerId | string |
+| summaries[].overallRating | number or null |
+| summaries[].reviewCount | integer |
+| summaries[].comments | CommentSummary[] (3 most recent) |
+
+Providers without reviews return `overallRating: null`, `reviewCount: 0`, `comments: []`.
+
+**Related Requirements:** PP-SEARCH-S02, PP-EVENT-S02, PP-RATING-S01.
 
 **Related Requirements:** CP-RATING-M01/M02/M03, PP-RATING-S01/M01.
 
@@ -1308,6 +1510,12 @@ The teams must agree on:
 - Reconnection behavior.
 - Rules for handling fewer than two available providers.
 - Provider rating tie-breaking.
+
+> **CP proposal — pending PP agreement.**
+
+- **Connection ownership:** PP runs the socket server; CP's backend connects as the client and forwards notifications to the customer's browser.
+- **Correlation:** PP copies the `requestId` returned by EVENT-01 into the socket message.
+- **Ranking:** highest `overallRating` → more `reviewCount` → lower `pricePerNight`. Providers without reviews rank last. If fewer than two providers exist in the city, `providers` contains only those found (possibly empty).
 
 **Related Requirements:** CP-EVENT-M01/M02/M03, PP-EVENT-S01/S02/M01.
 
