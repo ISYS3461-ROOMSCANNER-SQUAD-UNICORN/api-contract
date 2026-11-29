@@ -586,14 +586,15 @@ Path and query parameters:
 | branchAddress | string |
 | city | string |
 
-> **CP proposal — pending PP agreement.** `description`, `branchAddress` and `city` are added so the customer sees where the room is.
-
 #### Example Response
 
 ```json
 {
   "roomId": "room-101",
   "providerId": "provider-12",
+  "city": "Hanoi",
+  "branchAddress": "123 Nguyen Van A",
+  "description": "Get your trip off to a great start with a stay here, which has free Wi-Fi in all rooms",
   "roomName": "Deluxe Double",
   "bedType": "Double Bed",
   "availableQuantity": 3,
