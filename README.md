@@ -216,26 +216,30 @@ For this draft, amounts are expressed in currency units. Currency precision and 
 
 Medium integration requires authenticated and authorized communication between the actual CP and PP backends.
 
-**Proposed implementation:**
+Each system proves its identity using a **signed, short-lived pass** (JWT) sent in the `Authorization` header:
 
 ```http
 Authorization: Bearer <service-token>
 ```
 
-The service token is issued or configured for an authorized backend service, not for an arbitrary end user.
+- **Signing:** Each system signs its pass with its own private key; the receiving system verifies it with the sender's matching public key. No shared secret is exchanged.
+- **Claims:** Every pass states:
+  - `iss` (string): who sent it (`CP_SERVICE` or `PP_SERVICE`)
+  - `aud` (string): who it is for (`PP_SERVICE` or `CP_SERVICE`)
+  - `scope` (string): what it allows (role/permissions)
+  - `exp` (integer): when it expires (short-lived, ~1 minute)
+- **Live connection:** The real-time WebSocket/STOMP connection (`EVENT-02`) uses the same signed pass.
 
-Proposed roles:
+Roles:
 
 | Role | Description |
 |---|---|
-| CP_SERVICE | Authorized Customer Portal backend |
-| PP_SERVICE | Authorized Provider Portal backend |
+| `CP_SERVICE` | Authorized Customer Portal backend |
+| `PP_SERVICE` | Authorized Provider Portal backend |
 
-Each backend must verify the token and permissions before processing partner requests.
+Each backend must verify the token signature, expiry, issuer, audience, and permissions before processing partner requests.
 
 A customer ID in the request body is not sufficient proof of authentication or authorization.
-
-The final token format, signing mechanism, expiry, validation rules and credential rotation must be agreed between the teams.
 
 ### 3.4 Standard Success Responses
 
@@ -254,25 +258,54 @@ These status conventions are proposed.
 
 ### 3.5 Standard Error Responses
 
-Proposed error schema:
+Standard error schema:
 
 | Field | Type | Description |
 |---|---|---|
-| code | string | Machine-readable error code |
+| code | string | Machine-readable error code from the fixed list below |
 | message | string | Human-readable description |
 | correlationId | string | Identifier for tracing the request |
+| details | array of ValidationError (optional) | Field-level validation errors, present when `code` is `VALIDATION_FAILED` |
+
+`ValidationError` item fields:
+
+| Field | Type | Description |
+|---|---|---|
+| field | string | Name of the invalid field |
+| message | string | Reason the field failed validation |
 
 Example:
 
 ```json
 {
-  "code": "ROOM_NOT_AVAILABLE",
-  "message": "The selected room is not available",
-  "correlationId": "req-1001"
+  "code": "VALIDATION_FAILED",
+  "message": "Request validation failed",
+  "correlationId": "req-1001",
+  "details": [
+    {
+      "field": "checkIn",
+      "message": "must be a valid YYYY-MM-DD date in the future"
+    }
+  ]
 }
 ```
 
-Proposed error status codes:
+Agreed error codes:
+
+| Error Code | HTTP Status | Meaning |
+|---|---|---|
+| `VALIDATION_FAILED` | 400 | Something in the request is missing or invalid (see `details[]`) |
+| `ROOM_NOT_AVAILABLE` | 409 | Not enough free rooms for those dates |
+| `QUANTITY_EXCEEDS_GUESTS` | 422 | More rooms requested than adults + children |
+| `QUOTE_EXPIRED` | 422 | The price quote is older than 15 minutes |
+| `QUOTE_MISMATCH` | 422 | Booking details supplied again do not match the saved quote |
+| `PAYMENT_NOT_VERIFIED` | 422 | PP cannot confirm the payment with PayPal |
+| `PAYMENT_AMOUNT_MISMATCH` | 422 | Amount paid does not match the quote |
+| `PAYMENT_ALREADY_USED` | 409 | That payment is already attached to a booking |
+| `BOOKING_NOT_CANCELLABLE` | 422 | Too late to cancel, or already cancelled |
+| `DUPLICATE_REQUEST_CONFLICT` | 409 | Same `requestId` sent with different details |
+
+Standard HTTP error statuses:
 
 | HTTP Status | Meaning |
 |---|---|
@@ -284,8 +317,6 @@ Proposed error status codes:
 | 422 | Business-rule violation |
 | 500 | Internal server error |
 | 503 | Partner or external service unavailable |
-
-Both teams must agree on the final error codes before implementation.
 
 ### 3.6 Allowed Classification Values
 
@@ -322,7 +353,6 @@ The exact paths and methods are design decisions rather than fixed SRS requireme
 | RATING-01 | GET | `/providers/{providerId}/ratings` | CP | PP |
 | RATING-02 | POST | `/rating-summaries/batch` *(CP proposal)* | CP | PP |
 | DISCOUNT-01 | GET | `/rooms/{roomId}/discount-policy` | PP | CP |
-| MEMBER-01 | GET | `/customers/{customerId}/membership` | CP | PP |
 | EVENT-01 | POST | `/events/recommendation-requests` | PP | CP |
 | EVENT-02 | Socket | `event.recommendations` | PP | CP |
 
@@ -636,7 +666,7 @@ Path and query parameters:
 | adults | integer | Yes |
 | children | integer | Yes |
 
-PP verifies membership through MEMBER-01.
+CP sends the customer's `membershipTier` in the BOOK-00 request; PP trusts it because CP is authenticated by its signed pass (§3.3).
 
 #### Response Fields
 
@@ -1294,61 +1324,6 @@ The example percentage is illustrative.
 
 ---
 
-### 5.11 MEMBER-01 — Verify Customer Premium Membership
-
-**Provider:** CP  
-**Consumer:** PP  
-**Method:** GET  
-**Endpoint:** `/partner/v1/customers/{customerId}/membership`
-
-**Purpose:** Allow Provider Portal to verify the customer's membership status when processing Premium-related booking or discount operations.
-
-#### Request Fields
-
-| Field | Type | Required |
-|---|---|---|
-| customerId | string | Yes |
-| at | string (timestamp) | No |
-| purpose | string | Yes |
-
-Proposed `purpose` values:
-
-- `BOOKING`
-- `DISCOUNT`
-
-#### Response Fields
-
-| Field | Type |
-|---|---|
-| customerId | string |
-| tier | string |
-| active | boolean |
-| expiresAt | string or null |
-
-#### Example Response
-
-```json
-{
-  "customerId": "customer-88",
-  "tier": "PREMIUM",
-  "active": true,
-  "expiresAt": "2027-03-01T00:00:00Z"
-}
-```
-
-#### Business Rules
-
-- CP owns customer membership data.
-- Customer membership is Standard or Premium.
-- Customer Premium costs USD 100 per year.
-- Premium status is activated only after successful sandbox payment.
-- Expired Premium memberships must not receive active Premium benefits.
-- PP must not rely solely on unverified client-provided membership values.
-
-**Related Requirements:** CP-SUB-S01/S02, PP-DISCOUNT-S02.
-
----
-
 ### 5.12 EVENT-01 — Request Regional Event Recommendations
 
 **Provider:** PP  
@@ -1637,18 +1612,18 @@ The exact state transitions, retry rules and error codes must be agreed.
 
 ### 7.1 Partner API Authentication
 
-All Medium REST integration endpoints must authenticate the calling partner backend.
+All Medium REST integration endpoints and the live WebSocket/STOMP connection (`EVENT-02`) must authenticate the calling partner backend.
 
 The receiving subsystem must reject unauthorized or untrusted requests.
 
-Proposed security controls:
+Agreed security controls:
 
-- HTTPS for all service-to-service traffic.
-- Service credentials for CP and PP.
-- Role/scope validation.
-- Credential expiry and rotation.
-- Server-side request validation.
-- Restricted access to private data.
+- **HTTPS for all traffic:** Both portals run on public servers with real web addresses and free trusted certificates (e.g. via a front-door server such as Caddy or Nginx).
+- **Signed short-lived passes:** Service-to-service authentication using asymmetric JWTs (§3.3).
+- **Role/scope validation:** Verify `CP_SERVICE` / `PP_SERVICE` claims.
+- **Short expiry:** Passes expire in ~1 minute.
+- **Server-side request validation:** All inputs validated before processing.
+- **Restricted access to private data:** Only authorized partner endpoints are exposed.
 
 ### 7.2 Data Access
 
