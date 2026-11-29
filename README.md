@@ -1204,9 +1204,9 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 | providerId | string |
 | reviewCount | integer |
 | overall | RatingAggregate |
-| subcategories | object |
-| presetFeedback | object[] |
-| comments | object[] |
+| subcategories | SubcategoriesRatingAggregate[] |
+| presetFeedback | PresetFeedback[] |
+| comments | Comments[] |
 | nextCursor | string or null |
 
 **RatingAggregate:**
@@ -1216,7 +1216,25 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 | average | number |
 | ratingCount | integer |
 
-**PresetFeedback entry:**
+**SubcategoriesRatingAggregate[] entry:**
+
+- A JSON object where each key is a review subcategory and each value is a `RatingAggregate`.
+
+- Example:
+```json
+{
+  "service": {
+    "average": 4.2,
+    "ratingCount": 20
+  },
+  "friendliness": {
+    "average": 4.6,
+    "ratingCount": 20
+  }
+}
+```
+
+**PresetFeedback[] entry:**
 
 | Field | Type |
 |---|---|
@@ -1226,6 +1244,15 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 | label | string *(CP proposal — PP needs the text to display the option)* |
 | count | integer |
 | percentage | number |
+
+**Comments[] entry:**
+
+| Field | Type |
+|---|---|
+| reviewId | integer |
+| overallScore | integer |
+| comment | string |
+| reviewerDisplayName | string |
 
 #### Example Response
 
