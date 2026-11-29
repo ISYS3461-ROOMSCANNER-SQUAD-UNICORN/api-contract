@@ -293,9 +293,9 @@ Both teams must agree on the final error codes before implementation.
 
 | Field | Allowed values | Source |
 |---|---|---|
-| Provider type (`providerTypes`, `accommodationType`) | `Resort`, `Hotel`, `Motel/Hostel`, `Homestay` | PP §2.3, PP-SEARCH-S01 |
-| Bed type (`roomBedTypes`, `bedType`) | `Bunk Bed`, `Single/Twin Bed`, `Double Bed` | CP-SEARCH-S01 |
-| Services (`services`, `amenities`) | `Free WiFi`, `Private Bathroom`, `Air-conditioning`, `Facilities for Disabled Guests`, `Kitchen`, `Washing Machine`, `Pets Allowed` | CP-SEARCH-S02 + PP-ROOM-S06 |
+| Provider type (`providerTypes`, `accommodationType`) | `RESORT`, `HOTEL`, `MOTEL_HOSTEL`, `HOMESTAY` | PP §2.3, PP-SEARCH-S01 |
+| Bed type (`roomBedTypes`, `bedType`) | `BUNK_BED`, `SINGLE_TWIN_BED`, `DOUBLE_BED` | CP-SEARCH-S01 |
+| Services (`services`, `amenities`) | `FREE_WIFI`, `PRIVATE_BATHROOM`, `AIR_CONDITIONING`, `DISABLED_FACILITIES`, `KITCHEN`, `WASHING_MACHINE`, `PETS_ALLOWED` | CP-SEARCH-S02 + PP-ROOM-S06 |
 
 Values are case-sensitive exact strings in requests and responses.
 
