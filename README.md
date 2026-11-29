@@ -500,11 +500,21 @@ Path and query parameters:
 | cursor | string | No |
 | limit | integer | No |
 
+#### Example Request
+
+```json
+{
+  "providerId": "provider-12",
+  "branchId": "branch-03",
+  "checkIn": "2026-12-10",
+  "checkOut": "2026-12-12",
+}
+
 #### Response Fields
 
 | Field | Type |
 |---|---|
-| rooms | RoomSummary[] |
+| roomListings | RoomSummary[] |
 | nextCursor | string or null |
 
 **RoomSummary:**
@@ -523,7 +533,7 @@ Path and query parameters:
 
 ```json
 {
-  "rooms": [
+  "roomListings": [
     {
       "roomId": "room-101",
       "roomName": "Deluxe Double",
@@ -572,6 +582,16 @@ Path and query parameters:
 | roomId | string | Yes |
 | checkIn | string (date) | No |
 | checkOut | string (date) | No |
+
+#### Example Request
+
+```json
+{
+  "roomId": "room-101",
+  "checkIn": "2026-12-10",
+  "checkOut": "2026-12-12",
+}
+```
 
 #### Response Fields
 
@@ -634,6 +654,7 @@ Path and query parameters:
 | Field | Type | Required |
 |---|---|---|
 | customerId | string | Yes |
+| membershipTier | string | Yes | STANDARD or PREMIUM |
 | roomId | string | Yes |
 | checkIn | string (date) | Yes |
 | checkOut | string (date) | Yes |
@@ -641,7 +662,20 @@ Path and query parameters:
 | adults | integer | Yes |
 | children | integer | Yes |
 
-PP verifies membership through MEMBER-01.
+
+#### Example Request
+
+```json
+{
+  "customerId": "customer-88",
+  "membershipTier": "PREMIUM",
+  "roomId": "room-101",
+  "checkIn": "2026-12-10",
+  "checkOut": "2026-12-12",
+  "adults": 2,
+  "children": 1
+}
+```
 
 #### Response Fields
 
@@ -810,6 +844,15 @@ Provider Portal must also prevent invalid inventory allocation and overbooking.
 
 The customer identity and scope must be verified, not blindly trusted.
 
+#### Example Request
+
+```json
+{
+  "customerId": "customer-101",
+  "bookingId": "booking-900",
+}
+```
+
 #### Response Fields
 
 | Field | Type |
@@ -869,6 +912,16 @@ Customer Portal must use authoritative booking information to display the requir
 | cursor | string or null | No |
 | limit | integer | No |
 
+#### Example Request
+
+```json
+{
+  "customerId": "customer-101",
+  "cursor": null,
+  "limit": 10,
+}
+```
+
 #### Response Fields
 
 | Field | Type |
@@ -877,6 +930,27 @@ Customer Portal must use authoritative booking information to display the requir
 | nextCursor | string or null |
 
 **Related Requirements:** CP-BOOK-S02.
+
+#### Example Response
+
+```json
+{
+  "bookings": [
+    {
+      "bookingId": "booking-900",
+      "bookingStatus": "CONFIRMED",
+      "paymentStatus": "CAPTURED",
+      "returnPayoutStatus": null,
+      "returnPayoutReference": null,
+      "checkIn": "2026-12-10",
+      "checkOut": "2026-12-12",
+      "roomQuantity": 1,
+      "updatedAt": "2026-11-20T08:05:00Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
 
 ---
 
@@ -1110,6 +1184,19 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 | cursor | string or null | No |
 | limit | integer | No |
 
+#### Example Request
+
+```json
+{
+  "providerId": "provider-101",
+  "includeComments": true,
+  "includeSubcategories": true,
+  "includePresetFeedback": true,
+  "cursor": null,
+  "limit": 10
+}
+```
+
 #### Response Fields
 
 | Field | Type |
@@ -1225,6 +1312,14 @@ The exact aggregation formulas, rounding and percentage denominators must be agr
 | Field | Type | Required |
 |---|---|---|
 | providerIds | string[] (max 50) | Yes |
+
+#### Example Request
+
+```json
+{
+  "providerIds": ["provider-101", "provider-102"]
+}
+```
 
 #### Response Fields
 
