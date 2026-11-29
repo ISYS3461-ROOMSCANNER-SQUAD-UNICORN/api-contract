@@ -478,14 +478,14 @@ The teams must finalize the exact FTS grouping, OR-filter behavior, sorting and 
 
 ---
 
-### 5.2 SEARCH-02 — Retrieve Provider Rooms
+### 5.2 SEARCH-02 — Retrieve Provider Room Listings
 
 **Provider:** PP  
 **Consumer:** CP  
 **Method:** GET  
-**Endpoint:** `/partner/v1/providers/{providerId}/rooms`
+**Endpoint:** `/partner/v1/providers/{providerId}/branch/{branchId}/rooms`
 
-**Purpose:** Retrieve available room listings belonging to a selected accommodation provider.
+**Purpose:** Retrieve available room listings belonging to a selected branch/property of an accommodation provider.
 
 #### Request Fields
 
