@@ -287,6 +287,12 @@ Proposed error status codes:
 
 Both teams must agree on the final error codes before implementation.
 
+Booking error code added to the shared list (D26):
+
+| Error code | HTTP Status | Meaning |
+|---|---|---|
+| `QUOTE_MISMATCH` | 422 | Booking details supplied again in BOOK-01 do not match the saved quote. |
+
 ### 3.6 Allowed Classification Values
 
 > **CP proposal — pending PP agreement.** The two SRS files list different services, so both lists are merged so that neither team misses a requirement.
@@ -309,7 +315,7 @@ The S4 wire contract uses the following types for BOOK-00/01/02/04/05.
 
 Check-in/check-out use `YYYY-MM-DD` in the property's local calendar; these date values have no UTC offset and must not be converted using the viewer's time zone. `propertyTimeZone` identifies that calendar and supports review eligibility. All timestamps, including `expiresAt`, `createdAt`, `updatedAt` and `occurredAt`, are ISO 8601 UTC.
 
-**BookingDetail** is the complete booking snapshot shared by BOOK-01 (response), BOOK-02 (response), BOOK-05 (each list item) and BOOK-04 (`booking` payload). Every field below is required; nullable fields are explicitly `null` when absent. CP must restrict contact and payout details to the authorized customer and partner processing; they are not public search data.
+**BookingDetail** is the complete booking representation shared by BOOK-01 (response), BOOK-02 (response), BOOK-05 (each list item) and BOOK-04 (`booking` payload). It combines saved booking details with the location information described below. Every field below is required; nullable fields are explicitly `null` when absent. CP must restrict contact and payout details to the authorized customer and partner processing; they are not public search data.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -321,9 +327,9 @@ Check-in/check-out use `YYYY-MM-DD` in the property's local calendar; these date
 | branchId | string | Property branch identity. |
 | branchName | string | Branch name at booking time. |
 | branchAddress | string | Branch address at booking time. |
-| city | string | Property city, e.g. New York. |
-| countryCode | string (enum: `US`, `CA`) | Property country; both countries use USD. |
-| propertyTimeZone | string | Property IANA time zone, e.g. America/New_York. |
+| city | string | Property city looked up through Property using branchId, e.g. New York. |
+| countryCode | string (enum: `US`, `CA`) | Property country derived from the bookingId prefix (`US-` or `CA-`); both countries use USD. |
+| propertyTimeZone | string | Property IANA time zone looked up through Property using branchId, e.g. America/New_York. |
 | roomId | string | Room listing identity; maps to database room_id. |
 | roomName | string | Room name at booking time. |
 | checkIn | string (date) | Property-local arrival date. |
@@ -344,17 +350,19 @@ Check-in/check-out use `YYYY-MM-DD` in the property's local calendar; these date
 | bookingStatus | string (enum: `PENDING_RECEPTIONIST`, `CONFIRMED`, `CANCELLED`) | Reservation state; separate from payout state. |
 | paymentStatus | string (constant: `CAPTURED`) | Derived from verified payment, not a separate booking database column. |
 | cancelledBy | string (enum: `CUSTOMER`, `RECEPTIONIST`) or null | Null unless cancelled. |
-| returnPayoutStatus | string (enum: `PENDING`, `SUCCEEDED`, `FAILED`) or null | Null when no payout is required. |
-| returnPayoutReference | string or null | Stable PP payout reference; preserve original paymentReference. |
-| failureCause | string or null | Payout provider failure cause, when available. |
+| returnPayoutStatus | string (enum: `PENDING`, `SUCCEEDED`, `FAILED`) or null | Status of the latest payout attempt; null when no payout is required. |
+| returnPayoutReference | string or null | Each payout attempt has its own reference; the booking shows the latest attempt. Preserve the original paymentReference. Null when no payout is required. |
+| failureCause | string or null | Failure cause of the latest payout attempt, when available. |
 | createdAt | string (timestamp) | UTC booking creation timestamp. |
 | updatedAt | string (timestamp) | UTC timestamp of this booking snapshot. |
 
-Wire/database mapping: `bookingStatus: PENDING_RECEPTIONIST` maps to database `booking.status = PENDING`; `CONFIRMED` and `CANCELLED` map directly. `roomId`, `totalPaid`, `discount`, and `customerCountryOfResidence` map to `room_id`, `total_paid`, `discount_amount`, and `customer_country`. `membershipTier` is read from the linked quote. Property location/time zone comes through Property's public interface; display names and address are booking-time snapshots. This DTO does not add database columns to the #69 model. `reservedQuantity` in the old create response is replaced by `roomQuantity`.
+API/database mapping: `bookingStatus: PENDING_RECEPTIONIST` maps to database `booking.status = PENDING`; `CONFIRMED` and `CANCELLED` map directly. `roomId`, `totalPaid`, `discount`, and `customerCountryOfResidence` map to `room_id`, `total_paid`, `discount_amount`, and `customer_country`. `membershipTier` is read from the linked quote. `reservedQuantity` in the old create response is replaced by `roomQuantity`.
+
+Location sources: `countryCode` comes from the booking ID prefix. PP looks up `city` and `propertyTimeZone` through Property using `branchId` when preparing a response or notice; these three fields are not stored as booking columns. Provider, branch and room names and the branch address remain booking-time snapshots. A saved notice retains the location values included when it was prepared, so delivery retries send the same content. These response fields do not add database columns to the #69 model.
 
 The legacy payout marker `NOT_APPLICABLE` (§6.5) is represented by `null` in BookingDetail. The payment states in §6.4 describe payment processing generally; PP booking snapshots only expose `CAPTURED` after verification.
 
-**BookingError** uses the standard `code`, `message`, `correlationId` strings (§3.5). An inventory failure after verified payment additionally returns `returnPayoutReference` (string) and `returnPayoutStatus` (string enum `PENDING`, `SUCCEEDED`, `FAILED`). A payout reference identifies PP's return-payout tracking, not proof that money has arrived. Failed payouts also include `failureCause` (string). The same request retry must return the recorded outcome and must not initiate another payout.
+**BookingError** uses the standard `code`, `message`, `correlationId` strings (§3.5). An inventory failure after verified payment additionally returns `returnPayoutReference` (string) and `returnPayoutStatus` (string enum `PENDING`, `SUCCEEDED`, `FAILED`). A payout reference identifies one payout attempt, not proof that money has arrived. Failed payouts also include `failureCause` (string). The same request retry must return the recorded outcome and must not initiate another payout.
 
 ---
 
@@ -750,7 +758,7 @@ CP supplies membership in the authenticated request. PP trusts the authorized CP
 
 - Validate `checkOut > checkIn`, positive `roomQuantity` and `adults`, non-negative `children`, and `roomQuantity <= adults + children`. Quantity exceeding guests returns `422 QUANTITY_EXCEEDS_GUESTS`.
 - Resolve provider, branch and country from the room listing. Route the quote to that country's booking shard. Quote IDs use a `US-` or `CA-` UUID prefix.
-- Under the same per-room transaction lock, count overlapping pending/confirmed bookings and live holds over `[checkIn, checkOut)`, then save the quote/hold. Held rooms are excluded from availability until expiry or consumption. A new quote replaces that customer's earlier unused hold for the same room.
+- PP checks overlapping pending/confirmed bookings and live holds over `[checkIn, checkOut)` and saves the quote/hold as one operation, so concurrent requests cannot reserve the same remaining rooms. Held rooms are excluded from availability until expiry or consumption. A new quote replaces that customer's earlier unused hold for the same room.
 - Lock the quote's percentage discount and Money values using §3.7. CP charges exactly `total` to `payeeMerchantId` through PayPal, then calls BOOK-01 with `quoteId` and the verified capture reference.
 - An expired hold stops reserving inventory; CP must not start a new payment against an expired quote. A consumed quote cannot create a second booking. BOOK-01 defines recovery for payment already captured when the hold expires.
 - Pending bookings do not automatically expire; only quote holds have the 15-minute expiry.
@@ -867,12 +875,12 @@ The response is `BookingDetail` (§3.7). A first successful creation returns `20
 #### Business Rules
 
 1. CP captures payment before calling BOOK-01. PP verifies the capture, payee, amount and currency through Payment; amount and currency must match the stored quote. Do not trust an unverified payment reference.
-2. Resolve the booking shard from the quote's country prefix. Consume the quote and create the booking atomically under the per-room lock; replace its hold with the booking rather than counting both. Prevent overbooking.
+2. PP uses the quote once and creates the booking in the same operation, replacing its hold rather than counting both. Concurrent requests cannot book the same remaining rooms.
 3. The new reservation is `PENDING_RECEPTIONIST` on the API (`PENDING` in the database). Only receptionist approval changes it to `CONFIRMED`, without another charge. Pending reservations never automatically expire; a quote hold does expire after 15 minutes.
-4. Reuse `requestId` when retrying. Resolve an existing request before checking quote expiry or consumption. Compare a canonical hash of the request content: same ID and same content returns the original booking; same ID with different content returns `409 DUPLICATE_REQUEST_CONFLICT`. Database uniqueness on request ID, payment reference and quote ID blocks duplicate bookings. A payment already used by another request returns `409 PAYMENT_ALREADY_USED`.
-5. If payment was captured but the hold expired, recheck inventory under the same lock. Expiry alone does not mean the room is gone. If inventory is still available, consume the quote at its locked price. If inventory is unavailable, PP initiates a separate full return payout and returns `409 ROOM_NOT_AVAILABLE` with the payout tracking reference and actual status. This is not a successful booking and must not be represented as one.
-6. Persist the failed request/payout recovery outcome so retries cannot initiate another payout for the same payment. A pending payout is not a completed return of money. Authentication, payment-verification and validation failures are reported by their own error codes, not ROOM_NOT_AVAILABLE.
-7. Booking changes and BOOK-04 notices are saved in the same transaction. PP sends notices promptly and retries delivery if CP is unavailable.
+4. Reuse `requestId` when retrying. PP checks for a previous result before checking whether the quote has expired or has already been used. The same ID and same request content returns the original booking; the same ID with different content returns `409 DUPLICATE_REQUEST_CONFLICT`. Each request ID, payment reference and quote ID can create at most one booking. A payment already used by another request returns `409 PAYMENT_ALREADY_USED`.
+5. If payment was captured but the hold expired, PP rechecks availability while preventing concurrent requests from taking the same remaining rooms. Expiry alone does not mean the room is gone. If inventory is still available, PP creates the booking at the locked quote price. If inventory is unavailable, PP initiates a separate full return payout and returns `409 ROOM_NOT_AVAILABLE` with the payout tracking reference and actual status. This is not a successful booking and must not be represented as one.
+6. When retrying a failed booking after payment, PP uses the quote and original payment reference to find the existing payout and return the recorded outcome without sending money again. A pending payout is not a completed return of money. Authentication, payment-verification and validation failures are reported by their own error codes, not ROOM_NOT_AVAILABLE.
+7. PP saves booking changes together with their BOOK-04 notices, sends the notices promptly and retries delivery if CP is unavailable.
 
 #### Example Error — 409 Conflict after verified payment
 
@@ -887,6 +895,16 @@ The response is `BookingDetail` (§3.7). A first successful creation returns `20
 ```
 
 Other failures: `422 QUOTE_MISMATCH`, `422 PAYMENT_NOT_VERIFIED`, `422 PAYMENT_AMOUNT_MISMATCH`, `409 DUPLICATE_REQUEST_CONFLICT`, `409 PAYMENT_ALREADY_USED`; all use BookingError (§3.7).
+
+#### Example Error — 422 Quote Mismatch
+
+```json
+{
+  "code": "QUOTE_MISMATCH",
+  "message": "The roomQuantity supplied with the booking does not match the saved quote.",
+  "correlationId": "req-1002"
+}
+```
 
 **Related Requirements:** CP-BOOK-S01/S02, CP-MONEY-M01, PP-BOOK-S01/S02, PP-MONEY-M01; D03/D04/D18/D19.
 
@@ -1261,7 +1279,7 @@ All fields are required. `eventId` identifies the notice, while `booking.booking
 
 #### Business Rules
 
-- PP saves the booking change and outgoing_message in the same booking-shard transaction, then sends the notice promptly. If delivery fails, PP retries the saved notice with the same eventId. Retry scheduling is handled by PP's outbox worker; acknowledgement is not assumed on a timeout.
+- PP saves the booking change and its notice together before sending the notice promptly. If delivery fails, PP retries the saved notice with the same eventId and content. A timeout does not mean that CP has accepted the notice.
 - CP acknowledges after safely accepting the notice, de-duplicates eventId, and refreshes or invalidates the relevant Redis cache. Repeat delivery returns accepted true without repeating customer notifications. Older booking.updatedAt snapshots must not overwrite newer cached data.
 - CP displays the actual reservation/payout outcomes, including real-time cancellation notification. A cancelled booking can have a pending, succeeded or failed payout. Include failureCause when the payout provider supplies it, and preserve the original payment and payout references.
 - Only captured-payment bookings are represented. booking.paymentStatus is derived CAPTURED; payout status does not overwrite it.
