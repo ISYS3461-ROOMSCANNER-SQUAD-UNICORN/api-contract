@@ -318,10 +318,10 @@ The exact paths and methods are design decisions rather than fixed SRS requireme
 | BOOK-03 | POST | `/bookings/{bookingId}/cancellation-requests` | PP | CP |
 | BOOK-04 | POST | `/booking-outcomes` | CP | PP |
 | BOOK-05 | GET | `/customers/{customerId}/bookings` *(CP proposal)* | PP | CP |
-| REVIEW-01 | POST | `/reviews/eligibility-check` | PP | CP |
+| ~~REVIEW-01~~ | POST | `/reviews/eligibility-check` | PP | CP |
 | RATING-01 | GET | `/providers/{providerId}/ratings` | CP | PP |
 | RATING-02 | POST | `/rating-summaries/batch` *(CP proposal)* | CP | PP |
-| DISCOUNT-01 | GET | `/rooms/{roomId}/discount-policy` | PP | CP |
+| ~~DISCOUNT-01~~ | GET | `/rooms/{roomId}/discount-policy` | PP | CP |
 | MEMBER-01 | GET | `/customers/{customerId}/membership` | CP | PP |
 | EVENT-01 | POST | `/events/recommendation-requests` | PP | CP |
 | EVENT-02 | Socket | `event.recommendations` | PP | CP |
@@ -439,7 +439,7 @@ At Medium, room and service filters must support the SRS-required OR semantics.
         "amount": 345.00,
         "currency": "USD"
       },
-      
+
       "overallRating": 4.5,
       "reviewCount": 20,
       "comments": [
@@ -1022,7 +1022,11 @@ The final delivery/retry mechanism for these REST notifications must be agreed.
 
 ---
 
-### 5.8 REVIEW-01 — Verify Customer Review Eligibility
+### 5.8 ~~REVIEW-01 — Verify Customer Review Eligibility~~
+
+**⚠ DEPRECATED - DO NOT USE**
+
+*This endpoint is no longer required. Customer can only review providers that they have booked with, which can be done on CP side. Retrieving booking list of customer can be done using BOOK-05 (5.5a)*
 
 **Provider:** PP  
 **Consumer:** CP  
