@@ -373,9 +373,9 @@ At Medium, room and service filters must support the SRS-required OR semantics.
   "city": "Hanoi",
   "country": "Vietnam",
   "keyword": "wifi",
-  "providerTypes": ["Hotel"],
-  "roomBedTypes": ["Double Bed"],
-  "services": ["Free WiFi"],
+  "providerTypes": ["HOTEL"],
+  "roomBedTypes": ["DOUBLE_BED"],
+  "services": ["FREE_WIFI"],
   "checkIn": "2026-12-10",
   "checkOut": "2026-12-12",
   "cursor": null,
@@ -427,7 +427,7 @@ At Medium, room and service filters must support the SRS-required OR semantics.
     {
       "providerId": "provider-12",
       "providerName": "Example Hotel",
-      "accommodationType": "Hotel",
+      "accommodationType": "HOTEL",
       "city": "Hanoi",
       "logoUrl": "https://example.com/logo.png",
       "overallRating": 4.5,
@@ -435,7 +435,7 @@ At Medium, room and service filters must support the SRS-required OR semantics.
         "amount": 500000,
         "currency": "VND"
       },
-      "amenities": ["Free WiFi"],
+      "amenities": ["FREE_WIFI"],
       "availableRoomQuantity": 3,
       "roomBedTypesOffered": ["Double Bed"],
       "reviewCount": 20,
@@ -523,7 +523,7 @@ Path and query parameters:
     {
       "roomId": "room-101",
       "roomName": "Deluxe Double",
-      "bedType": "Double Bed",
+      "bedType": "DOUBLE_BED",
       "availableQuantity": 3,
       "pricePerNight": {
         "amount": 500000,
@@ -533,8 +533,8 @@ Path and query parameters:
         "https://example.com/room.jpg"
       ],
       "amenities": [
-        "Free WiFi",
-        "Air Conditioning"
+        "FREE_WIFI",
+        "AIR_CONDITIONING"
       ]
     }
   ],
@@ -596,7 +596,7 @@ Path and query parameters:
   "branchAddress": "123 Nguyen Van A",
   "description": "Get your trip off to a great start with a stay here, which has free Wi-Fi in all rooms",
   "roomName": "Deluxe Double",
-  "bedType": "Double Bed",
+  "bedType": "DOUBLE_BED",
   "availableQuantity": 3,
   "pricePerNight": {
     "amount": 500000,
@@ -606,7 +606,7 @@ Path and query parameters:
     "https://example.com/room.jpg"
   ],
   "amenities": [
-    "Free WiFi"
+    "FREE_WIFI"
   ],
   "discountPolicyId": "discount-7"
 }
@@ -1471,7 +1471,7 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
     {
       "providerId": "provider-12",
       "providerName": "Example Hotel",
-      "accommodationType": "Hotel",
+      "accommodationType": "HOTEL",
       "logoUrl": "https://example.com/logo1.png",
       "overallRating": 4.5,
       "pricePerNight": {
@@ -1482,7 +1482,7 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
     {
       "providerId": "provider-13",
       "providerName": "Sample Hostel",
-      "accommodationType": "Hostel",
+      "accommodationType": "MOTEL_HOSTEL",
       "logoUrl": "https://example.com/logo2.png",
       "overallRating": 4.4,
       "pricePerNight": {
