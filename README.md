@@ -322,7 +322,7 @@ The exact paths and methods are design decisions rather than fixed SRS requireme
 | RATING-01 | GET | `/providers/{providerId}/ratings` | CP | PP |
 | RATING-02 | POST | `/rating-summaries/batch` *(CP proposal)* | CP | PP |
 | ~~DISCOUNT-01~~ | GET | `/rooms/{roomId}/discount-policy` | PP | CP |
-| MEMBER-01 | GET | `/customers/{customerId}/membership` | CP | PP |
+| ~~MEMBER-01~~ | GET | `/customers/{customerId}/membership` | CP | PP |
 | EVENT-01 | POST | `/events/recommendation-requests` | PP | CP |
 | EVENT-02 | Socket | `event.recommendations` | PP | CP |
 
@@ -1403,7 +1403,11 @@ The example percentage is illustrative.
 
 ---
 
-### 5.11 MEMBER-01 — Verify Customer Premium Membership
+### 5.11 ~~MEMBER-01 — Verify Customer Premium Membership~~
+
+**⚠ DEPRECATED - DO NOT USE**
+
+*This endpoint is no longer required. CP sends membershipTier in directly quote request (5.3a BOOK-00).*
 
 **Provider:** CP  
 **Consumer:** PP  
