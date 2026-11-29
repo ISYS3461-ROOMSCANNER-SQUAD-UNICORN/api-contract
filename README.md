@@ -494,6 +494,7 @@ Path and query parameters:
 | Field | Type | Required |
 |---|---|---|
 | providerId | string | Yes |
+| branchId | string | Yes |
 | checkIn | string (date) | No |
 | checkOut | string (date) | No |
 | cursor | string | No |
