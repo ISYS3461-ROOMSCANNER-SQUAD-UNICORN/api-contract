@@ -289,7 +289,7 @@ Both teams must agree on the final error codes before implementation.
 
 ### 3.6 Allowed Classification Values
 
-> **CP proposal — pending PP agreement.** The two SRS files list different services, so both lists are merged so that neither team misses a requirement.
+> **CP proposal — PP agreed.** The two SRS files list different services, so both lists are merged so that neither team misses a requirement.
 
 | Field | Allowed values | Source |
 |---|---|---|
@@ -469,7 +469,7 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 
 The teams must finalize the exact FTS grouping, OR-filter behavior, sorting and pagination rules.
 
-> **CP proposal — pending PP agreement.**
+> **CP proposal — PP agreed.**
 
 - **FTS fields:** provider name, provider type, bed type names and service names.
 - **Filter combination:** values inside one filter (e.g. two `services`) are combined with OR; different filters and the keyword are combined with AND. This matches the SRS example in CP-SEARCH-M01 ("Single Bed Free WiFi Homestay" returns Homestay providers offering Single Bed **and** Free WiFi).
@@ -640,7 +640,7 @@ Path and query parameters:
 
 ### 5.3a BOOK-00 — Price Quote and Room Hold
 
-> **CP proposal — pending PP agreement.** This closes the "Important integration decision" in BOOK-01: a payment can no longer succeed for a room that has just been taken.
+> **CP proposal — PP agreed.** This closes the "Important integration decision" in BOOK-01: a payment can no longer succeed for a room that has just been taken.
 
 **Provider:** PP
 **Consumer:** CP
@@ -752,7 +752,7 @@ Provider Portal owns the authoritative reservation and inventory.
 | customerCountryOfResidence | string | Yes | As registered *(CP proposal)* |
 | payoutEmail | string | Yes | Customer's PayPal email for return payouts *(CP proposal)* |
 
-> **CP proposal — pending PP agreement.** PP-MONEY-M02 requires a separate provider-to-customer payout on cancellation, so PP needs the customer's payout destination. With the PayPal sandbox, PayPal Payouts sends money to an email address. Customer registration has no name field (CP §2.1); birthday and passport number are not sent (BE-M05). Payment sandbox: **PayPal**.
+> **CP proposal — PP agreed.** PP-MONEY-M02 requires a separate provider-to-customer payout on cancellation, so PP needs the customer's payout destination. With the PayPal sandbox, PayPal Payouts sends money to an email address. Customer registration has no name field (CP §2.1); birthday and passport number are not sent (BE-M05). Payment sandbox: **PayPal**.
 
 #### Example Request
 
@@ -895,7 +895,7 @@ Customer Portal must use authoritative booking information to display the requir
 
 ### 5.5a BOOK-05 — List Bookings of a Customer
 
-> **CP proposal — pending PP agreement.**
+> **CP proposal — PP agreed.**
 
 **Provider:** PP
 **Consumer:** CP
@@ -1019,7 +1019,7 @@ The actual reservation cancellation and provider-side monetary operation are han
 - The operation must preserve original payment and return-payout references.
 - Customer Portal must not treat a pending payout as a completed return of money.
 
-> **CP proposal — pending PP agreement.** A customer may cancel a `PENDING_RECEPTIONIST` or `CONFIRMED` booking only **before the check-in date**; `reason` is optional. A later request is rejected with `422`.
+> **CP proposal — PP agreed.** A customer may cancel a `PENDING_RECEPTIONIST` or `CONFIRMED` booking only **before the check-in date**; `reason` is optional. A later request is rejected with `422`.
 
 **Related Requirements:** CP-MONEY-M02/M03, PP-MONEY-M02/M03.
 
@@ -1316,7 +1316,7 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 
 The exact aggregation formulas, rounding and percentage denominators must be agreed.
 
-> **CP proposal — pending PP agreement.**
+> **CP proposal — PP agreed.**
 
 - **Percentage denominator:** `percentage = count of reviews that selected the option / number of reviews that rated that subcategory × 100`.
 - **Reviewer display:** registration has no name field, so `reviewerDisplayName` is the first 2 characters of the email local part + `***`. No email or phone is returned.
@@ -1325,7 +1325,7 @@ The exact aggregation formulas, rounding and percentage denominators must be agr
 
 ### 5.9a RATING-02 — Rating Summaries for Many Providers
 
-> **CP proposal — pending PP agreement.**
+> **CP proposal — PP agreed.**
 
 **Provider:** CP
 **Consumer:** PP
@@ -1651,7 +1651,7 @@ The teams must agree on:
 - Rules for handling fewer than two available providers.
 - Provider rating tie-breaking.
 
-> **CP proposal — pending PP agreement.**
+> **CP proposal — PP agreed.**
 
 - **Connection ownership:** PP runs the socket server; CP's backend connects as the client and forwards notifications to the customer's browser.
 - **Correlation:** PP copies the `requestId` returned by EVENT-01 into the socket message.
