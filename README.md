@@ -1119,31 +1119,35 @@ Accept: application/json
 
 ### 5.6 BOOK-03 — Customer Cancellation Request
 
-**Provider:** PP  
-**Consumer:** CP  
-**Method:** POST  
-**Endpoint:** `/partner/v1/bookings/{bookingId}/cancellation-requests`
+**Provider:** PP<br>
+**Consumer:** CP<br>
+**Method:** POST<br>
+**Endpoint:** `/partner/v1/bookings/{bookingId}/cancellation-requests`<br>
+**Authentication:** CP_SERVICE
 
-**Purpose:**
-
-Allow an authorized customer to request cancellation of a booking through Customer Portal.
-
-The actual reservation cancellation and provider-side monetary operation are handled by Provider Portal.
+**Purpose:** Let an authorized customer cancel a booking through Customer Portal. PP cancels the reservation, releases the rooms and starts a separate payout that returns the full amount to the customer.
 
 #### Request Fields
 
-| Field | Type | Required |
-|---|---|---|
-| bookingId | string | Yes |
-| customerId | string | Yes |
-| requestId | string | Yes |
-| reason | string or null | No |
+| Field | Type | Location | Required | Description |
+|---|---|---|---|---|
+| bookingId | string | Path | Yes | Booking to cancel |
+| customerId | string | Body | Yes | Customer who owns the booking |
+| requestId | string | Body | Yes | CP's unique ID for this cancellation request |
+| reason | string or null | Body | No | Free text from the customer |
+
+CP verifies the signed-in customer before calling PP; PP checks service authorization and that `customerId` owns the booking.
 
 #### Example Request
 
+```http
+POST /partner/v1/bookings/US-00000000-0000-4000-8000-000000000900/cancellation-requests
+Authorization: Bearer <CP-service-token>
+Content-Type: application/json
+```
+
 ```json
 {
-  "bookingId": "booking-900",
   "customerId": "customer-88",
   "requestId": "cancel-100",
   "reason": "Change of plans"
@@ -1152,39 +1156,61 @@ The actual reservation cancellation and provider-side monetary operation are han
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| bookingId | string |
-| cancellationRequestStatus | string |
-| bookingStatus | string |
-| returnPayoutStatus | string or null |
-| returnPayoutReference | string or null |
+The response is `BookingDetail` (§3.7), showing the booking after cancellation.
 
-#### Example Response
+#### Example Response — 200 OK
+
+Only the fields that change are shown; every other `BookingDetail` field is returned unchanged, as in BOOK-02.
 
 ```json
 {
-  "bookingId": "booking-900",
-  "cancellationRequestStatus": "ACCEPTED",
+  "bookingId": "US-00000000-0000-4000-8000-000000000900",
   "bookingStatus": "CANCELLED",
+  "paymentStatus": "CAPTURED",
+  "cancelledBy": "CUSTOMER",
+  "totalPaid": {
+    "amount": 216.00,
+    "currency": "USD"
+  },
+  "paymentReference": "sandbox-capture-555",
+  "payoutEmail": "guest@example.com",
   "returnPayoutStatus": "PENDING",
-  "returnPayoutReference": "return-777"
+  "returnPayoutReference": "US-return-777",
+  "failureCause": null,
+  "updatedAt": "2026-12-05T09:30:00Z"
 }
 ```
 
 #### Business Rules
 
-- CP submits the authorized cancellation request.
-- PP performs the beneficiary-side reservation cancellation.
-- Reserved inventory is released according to PP's booking rules.
-- For a paid booking, PP initiates a separate sandbox provider-to-customer payout/transfer.
-- This payment is distinct from the original captured payment.
-- The operation must preserve original payment and return-payout references.
-- Customer Portal must not treat a pending payout as a completed return of money.
+1. **Who may cancel, and when.** A customer may cancel a `PENDING_RECEPTIONIST` or `CONFIRMED` booking only **before the check-in date**, i.e. until the day before check-in, in the property's local calendar (`propertyTimeZone`). A receptionist may cancel any time before check-in through the PP website; that path does not use this endpoint.
+2. **A receptionist declining a pending booking is a cancellation.** It is recorded as `CANCELLED` with `cancelledBy: RECEPTIONIST` and is repaid the same way.
+3. **Full amount back.** The customer always gets back the full `totalPaid`. There are no partial refunds or fees.
+4. **Who cancelled is recorded.** Every cancelled booking has `cancelledBy` set to `CUSTOMER` or `RECEPTIONIST`.
+5. **Separate payout.** PP returns the money as a separate PayPal payout to `payoutEmail`. It is not a refund of the original payment, which stays recorded under `paymentReference`. The payout starts as `PENDING`; its result arrives later in BOOK-04.
+6. **Saved together.** The cancellation, the first payout attempt and the BOOK-04 notice are saved together: either all three are saved or none is.
+7. **Repeats.** The same `requestId` with the same body returns the recorded result and never starts a second payout. The same `requestId` with a different body returns `409 DUPLICATE_REQUEST_CONFLICT`.
+8. CP must not show a `PENDING` payout as money already returned.
 
-> **CP proposal — pending PP agreement.** A customer may cancel a `PENDING_RECEPTIONIST` or `CONFIRMED` booking only **before the check-in date**; `reason` is optional. A later request is rejected with `422`.
+#### Errors
 
-**Related Requirements:** CP-MONEY-M02/M03, PP-MONEY-M02/M03.
+| HTTP | Code | When |
+|---|---|---|
+| 404 | `BOOKING_NOT_FOUND` | No such booking for this customer |
+| 409 | `DUPLICATE_REQUEST_CONFLICT` | `requestId` reused with a different body |
+| 422 | `BOOKING_NOT_CANCELLABLE` | On or after the check-in date, or already cancelled |
+
+#### Example Error — 422 Unprocessable Entity
+
+```json
+{
+  "code": "BOOKING_NOT_CANCELLABLE",
+  "message": "Customers can cancel only before the check-in date (2026-12-10).",
+  "correlationId": "cancel-100"
+}
+```
+
+**Related Requirements:** CP-MONEY-M02/M03, PP-MONEY-M02/M03; D06, D19.
 
 ---
 
@@ -1196,23 +1222,37 @@ The actual reservation cancellation and provider-side monetary operation are han
 **Endpoint:** `/partner/v1/booking-outcomes`<br>
 **Authentication:** PP_SERVICE
 
-**Purpose:** Report booking approvals, cancellations and return-payout outcomes, and let CP update/invalidate its booking cache. The shared booking payload is BookingDetail (§3.7).
+**Purpose:** Tell CP when a booking is approved or cancelled, and what happened to a return payout. CP also uses it to update or clear its booking cache. The booking is sent as `BookingDetail` (§3.7).
 
 #### Request Fields
 
-| Field | Type |
-|---|---|
-| eventId | string |
-| booking | BookingDetail |
-| occurredAt | string (timestamp) |
+| Field | Type | Description |
+|---|---|---|
+| eventId | string | Unique ID of this notice. CP uses it to ignore repeats. |
+| eventType | string (enum: `BOOKING_CONFIRMED`, `BOOKING_CANCELLED`, `PAYOUT_UPDATED`) | What happened. |
+| booking | BookingDetail or null | The booking after the change. `null` only for a payout whose booking could not be created (see below). |
+| returnPayout | ReturnPayout or null | Set for `PAYOUT_UPDATED` when `booking` is `null`; otherwise `null`, because the payout fields are already inside `booking`. |
+| occurredAt | string (timestamp) | When the change happened, UTC. |
 
-All fields are required. `eventId` identifies the notice, while `booking.bookingId` identifies the reservation.
+All fields are present; nullable fields are explicitly `null`.
+
+**ReturnPayout** describes a payout that has no booking. This happens when the customer has paid but the room was taken before the booking was created: BOOK-01 then returns `409 ROOM_NOT_AVAILABLE` with a payout reference, and the payout's result arrives here.
+
+| Field | Type | Description |
+|---|---|---|
+| returnPayoutReference | string | Same reference BOOK-01 returned in its 409 error. |
+| quoteId | string | The quote the customer paid for. |
+| paymentReference | string | The original PayPal payment being returned. |
+| amount | Money | Full amount returned. |
+| status | string (enum: `PENDING`, `SUCCEEDED`, `FAILED`) | Payout result (§6.5). |
+| failureCause | string or null | PayPal's reason, when the payout failed. |
 
 #### Example Request
 
 ```json
 {
   "eventId": "booking-event-1",
+  "eventType": "PAYOUT_UPDATED",
   "booking": {
     "bookingId": "US-00000000-0000-4000-8000-000000000900",
     "quoteId": "US-00000000-0000-4000-8000-000000000301",
@@ -1257,7 +1297,30 @@ All fields are required. `eventId` identifies the notice, while `booking.booking
     "createdAt": "2026-11-28T14:45:00Z",
     "updatedAt": "2026-11-28T14:55:00Z"
   },
+  "returnPayout": null,
   "occurredAt": "2026-11-28T14:55:00Z"
+}
+```
+
+#### Example Request — payout with no booking
+
+```json
+{
+  "eventId": "booking-event-2",
+  "eventType": "PAYOUT_UPDATED",
+  "booking": null,
+  "returnPayout": {
+    "returnPayoutReference": "CA-return-778",
+    "quoteId": "CA-00000000-0000-4000-8000-000000000302",
+    "paymentReference": "sandbox-capture-556",
+    "amount": {
+      "amount": 180.00,
+      "currency": "USD"
+    },
+    "status": "SUCCEEDED",
+    "failureCause": null
+  },
+  "occurredAt": "2026-11-28T15:10:00Z"
 }
 ```
 
@@ -1279,10 +1342,13 @@ All fields are required. `eventId` identifies the notice, while `booking.booking
 
 #### Business Rules
 
-- PP saves the booking change and its notice together before sending the notice promptly. If delivery fails, PP retries the saved notice with the same eventId and content. A timeout does not mean that CP has accepted the notice.
+- **Save first, then send right away.** PP saves each notice together with the change it reports, then sends it immediately, because CP keeps its booking cache up to date from these notices. Either both are saved or neither is.
+- **Retries.** If CP does not answer with `200`, or does not answer in time, PP sends the same notice again after 10 s, 30 s, 1 min, 2 min, 5 min, 10 min, 30 min, 1 h and 2 h: up to 10 tries in total. Every retry reuses the saved `eventId` and the unchanged payload. A timeout counts as not delivered.
+- **After 10 failed tries** PP stops and marks the notice as not delivered, on a list the PP team checks. When a booking exists, CP can still read its current state with BOOK-02 or BOOK-05. When `booking` is `null` (a payout with no booking), those endpoints do not show the payout: the PP team contacts the CP team with the `quoteId` and `returnPayoutReference` so both sides can match the payout and its result.
 - CP acknowledges after safely accepting the notice, de-duplicates eventId, and refreshes or invalidates the relevant Redis cache. Repeat delivery returns accepted true without repeating customer notifications. Older booking.updatedAt snapshots must not overwrite newer cached data.
 - CP displays the actual reservation/payout outcomes, including real-time cancellation notification. A cancelled booking can have a pending, succeeded or failed payout. Include failureCause when the payout provider supplies it, and preserve the original payment and payout references.
-- Only captured-payment bookings are represented. booking.paymentStatus is derived CAPTURED; payout status does not overwrite it.
+- Only bookings with a captured payment are sent. `booking.paymentStatus` is always `CAPTURED`; payout status never overwrites it.
+- A payout's result produces its own `PAYOUT_UPDATED` notice, separate from the earlier `BOOKING_CANCELLED` notice.
 
 #### Example Error — 401 Unauthorized
 
@@ -1800,24 +1866,31 @@ It is not a refund API operation against the original payment capture.
 | CONFIRMED | Receptionist approved |
 | CANCELLED | Booking cancelled |
 
-### 6.4 Proposed Payment States
+### 6.4 Payment States
 
 | Payment Status | Description |
 |---|---|
-| PENDING | Payment processing |
-| CAPTURED | Successful sandbox payment |
-| FAILED | Payment failed |
+| CAPTURED | Customer's PayPal payment succeeded. |
 
-### 6.5 Proposed Return Payout States
+PP only ever receives payments that have already succeeded: CP sends BOOK-01 only after PayPal confirms the payment. Payments that are still processing or have failed stay on CP's side and never reach PP, so `PENDING` and `FAILED` are not used.
+
+### 6.5 Return Payout States
 
 | Return Payout Status | Description |
 |---|---|
-| NOT_APPLICABLE | No return payout required |
-| PENDING | Return payout initiated |
-| SUCCEEDED | Return payout completed |
-| FAILED | Return payout failed |
+| PENDING | The payout is recorded and either waiting to be sent to PayPal or sent and waiting for PayPal's result. The money is not yet returned. |
+| SUCCEEDED | PayPal confirmed the money reached the customer. |
+| FAILED | PayPal could not send the money. `failureCause` gives PayPal's reason. |
 
-The exact state transitions, retry rules and error codes must be agreed.
+A booking that needs no payout has `returnPayoutStatus: null` (§3.7).
+
+**What changes the status:**
+
+1. A payout is created as `PENDING` when a paid booking is cancelled, or when a paid booking cannot be created (BOOK-01 `409 ROOM_NOT_AVAILABLE`). It is saved first and sent to PayPal right after, so `PENDING` covers both "not yet sent" and "sent, waiting for the result".
+2. PayPal sends PP a signed message with the result. PP checks the signature, then sets `SUCCEEDED` or `FAILED`. A repeated message changes nothing.
+3. If PayPal has not answered after 10 minutes, PP asks PayPal for the result once.
+4. Every change is reported to CP with BOOK-04 (`PAYOUT_UPDATED`).
+5. `SUCCEEDED` and `FAILED` are final for that attempt. After a failure, a receptionist can start a new attempt from the PP website; PP never retries a payout automatically, so money is never sent twice. Each attempt has its own `returnPayoutReference`; `BookingDetail` always shows the latest attempt.
 
 ---
 
