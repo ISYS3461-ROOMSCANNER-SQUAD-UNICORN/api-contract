@@ -918,7 +918,7 @@ Customer Portal must use authoritative booking information to display the requir
 {
   "customerId": "customer-101",
   "cursor": null,
-  "limit": 10,
+  "limit": 20,
 }
 ```
 
@@ -1193,7 +1193,7 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
   "includeSubcategories": true,
   "includePresetFeedback": true,
   "cursor": null,
-  "limit": 10
+  "limit": 20
 }
 ```
 
