@@ -1236,7 +1236,12 @@ Providers without reviews return `overallRating: null`, `reviewCount: 0`, `comme
 
 ---
 
-### 5.10 DISCOUNT-01 — Retrieve Room Premium Discount Policy
+### 5.10 ~~DISCOUNT-01 — Retrieve Room Premium Discount Policy~~
+
+**⚠ DEPRECATED - DO NOT USE**
+
+*This endpoint is no longer required. Price quotes returned by PP already include any applicable discounts (see 5.3a). CP must not calculate prices from it.*
+
 
 **Provider:** PP  
 **Consumer:** CP  
@@ -1779,7 +1784,7 @@ The following decisions are not fixed by the SRS and must be confirmed by both t
 - [x] Integration level selected: Medium.
 - [x] Backend architecture selected: Modular Monolith.
 - [ ] Frontend architecture choices recorded separately.
-- [ ] Two service countries confirmed.
+- [x] Two service countries confirmed.
 - [ ] REST endpoint paths and HTTP methods approved.
 - [ ] Request and response field names approved.
 - [ ] Required versus optional JSON fields confirmed.
