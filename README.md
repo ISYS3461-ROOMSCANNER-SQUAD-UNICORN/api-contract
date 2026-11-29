@@ -357,6 +357,7 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 |---|---|---|---|
 | city | string | Yes | Destination city |
 | country | string | Yes | Destination country |
+| roomQuantity | int | Yes | Number of rooms to book (Default 1) |
 | keyword | string | No | Search keyword |
 | providerTypes | string[] | No | Provider classifications |
 | roomBedTypes | string[] | No | Bed-type filters |
@@ -372,6 +373,7 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 {
   "city": "Boston",
   "country": "US",
+  "roomQuantity": 2,
   "keyword": "wifi",
   "providerTypes": ["HOTEL"],
   "roomBedTypes": ["DOUBLE_BED"],
@@ -396,18 +398,18 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 |---|---|
 | providerId | string |
 | providerName | string |
-| accommodationType | string |
+| branchId | string |
+| branchName | string |
+| branchAddress | string |
 | city | string |
 | logoUrl | string or null |
-| overallRating | number or null |
+| accommodationType | AccommodationType |
 | startingPricePerNight | Money or null |
-| amenities | string[] |
-| availableRoomQuantity | integer |
-| bedType | string[] |
+| overallRating | number or null |
 | reviewCount | integer |
 | comments | CommentSummary[] |
 
-> **CP proposal — pending PP agreement.** PP-SEARCH-S02 requires provider summaries to include **offered room types, rating and comments**, so `bedType`, `reviewCount` and `comments` are added. PP obtains `overallRating`, `reviewCount` and `comments` from CP through RATING-02.
+> **CP proposal — pending Dr Tri Huynh's answer.** PP-SEARCH-S02 requires provider summaries to include **offered room types, rating and comments**, so `bedType`, `reviewCount` and `comments` are added. PP obtains `overallRating`, `reviewCount` and `comments` from CP through RATING-02.
 
 **CommentSummary** (3 most recent active reviews):
 
@@ -427,17 +429,18 @@ At Medium, room and service filters must support the SRS-required OR semantics.
     {
       "providerId": "provider-12",
       "providerName": "Example Hotel",
-      "accommodationType": "HOTEL",
+      "branchId": "branch-03",
+      "branchName": "Manhattan",
+      "branchAddress": "123 40th Street",
       "city": "New York City",
       "logoUrl": "https://example.com/logo.png",
-      "overallRating": 4.5,
+      "accommodationType": "HOTEL",
       "startingPricePerNight": {
         "amount": 345.00,
         "currency": "USD"
       },
-      "amenities": ["FREE_WIFI"],
-      "availableRoomQuantity": 3,
-      "bedType": ["DOUBLE_BED"],
+      
+      "overallRating": 4.5,
       "reviewCount": 20,
       "comments": [
         {
@@ -593,7 +596,7 @@ Path and query parameters:
   "roomId": "room-101",
   "providerId": "provider-12",
   "city": "Boston",
-  "branchAddress": "123 Nguyen Van A",
+  "branchAddress": "123 40th Street",
   "description": "Get your trip off to a great start with a stay here, which has free Wi-Fi in all rooms",
   "roomName": "Deluxe Double",
   "bedType": "DOUBLE_BED",
