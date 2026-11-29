@@ -205,8 +205,8 @@ Example monetary value:
 
 ```json
 {
-  "amount": 500000,
-  "currency": "VND"
+  "amount": 500.00,
+  "currency": "USD"
 }
 ```
 
@@ -370,8 +370,8 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 
 ```json
 {
-  "city": "Hanoi",
-  "country": "Vietnam",
+  "city": "Boston",
+  "country": "US",
   "keyword": "wifi",
   "providerTypes": ["HOTEL"],
   "roomBedTypes": ["DOUBLE_BED"],
@@ -403,11 +403,11 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 | startingPricePerNight | Money or null |
 | amenities | string[] |
 | availableRoomQuantity | integer |
-| roomBedTypesOffered | string[] |
+| bedType | string[] |
 | reviewCount | integer |
 | comments | CommentSummary[] |
 
-> **CP proposal — pending PP agreement.** PP-SEARCH-S02 requires provider summaries to include **offered room types, rating and comments**, so `roomBedTypesOffered`, `reviewCount` and `comments` are added. PP obtains `overallRating`, `reviewCount` and `comments` from CP through RATING-02.
+> **CP proposal — pending PP agreement.** PP-SEARCH-S02 requires provider summaries to include **offered room types, rating and comments**, so `bedType`, `reviewCount` and `comments` are added. PP obtains `overallRating`, `reviewCount` and `comments` from CP through RATING-02.
 
 **CommentSummary** (3 most recent active reviews):
 
@@ -428,16 +428,16 @@ At Medium, room and service filters must support the SRS-required OR semantics.
       "providerId": "provider-12",
       "providerName": "Example Hotel",
       "accommodationType": "HOTEL",
-      "city": "Hanoi",
+      "city": "New York City",
       "logoUrl": "https://example.com/logo.png",
       "overallRating": 4.5,
       "startingPricePerNight": {
-        "amount": 500000,
-        "currency": "VND"
+        "amount": 345.00,
+        "currency": "USD"
       },
       "amenities": ["FREE_WIFI"],
       "availableRoomQuantity": 3,
-      "roomBedTypesOffered": ["Double Bed"],
+      "bedType": ["DOUBLE_BED"],
       "reviewCount": 20,
       "comments": [
         {
@@ -526,8 +526,8 @@ Path and query parameters:
       "bedType": "DOUBLE_BED",
       "availableQuantity": 3,
       "pricePerNight": {
-        "amount": 500000,
-        "currency": "VND"
+        "amount": 345.00,
+        "currency": "USD"
       },
       "imageUrls": [
         "https://example.com/room.jpg"
@@ -592,15 +592,15 @@ Path and query parameters:
 {
   "roomId": "room-101",
   "providerId": "provider-12",
-  "city": "Hanoi",
+  "city": "Boston",
   "branchAddress": "123 Nguyen Van A",
   "description": "Get your trip off to a great start with a stay here, which has free Wi-Fi in all rooms",
   "roomName": "Deluxe Double",
   "bedType": "DOUBLE_BED",
   "availableQuantity": 3,
   "pricePerNight": {
-    "amount": 500000,
-    "currency": "VND"
+    "amount": 345.00,
+    "currency": "USD"
   },
   "imageUrls": [
     "https://example.com/room.jpg"
@@ -659,9 +659,9 @@ PP verifies membership through MEMBER-01.
   "quoteId": "quote-301",
   "expiresAt": "2026-11-20T08:15:00Z",
   "nights": 2,
-  "subtotal": { "amount": 1000000, "currency": "VND" },
-  "discount": { "amount": 100000, "currency": "VND" },
-  "total": { "amount": 900000, "currency": "VND" },
+  "subtotal": { "amount": 1500.00, "currency": "USD" },
+  "discount": { "amount": 100.00, "currency": "USD" },
+  "total": { "amount": 1400.00, "currency": "USD" },
   "discountPolicyId": "discount-7",
   "payeeMerchantId": "PAYPAL-MERCHANT-12"
 }
@@ -735,8 +735,8 @@ Provider Portal owns the authoritative reservation and inventory.
   "discountPolicyId": "discount-7",
   "quoteId": "quote-301",
   "customerEmail": "duy@example.com",
-  "customerPhone": "+84901234567",
-  "customerCountryOfResidence": "Vietnam",
+  "customerPhone": "+1901234567",
+  "customerCountryOfResidence": "US",
   "payoutEmail": "duy@example.com"
 }
 ```
@@ -1390,11 +1390,11 @@ At Medium, the recommendation result must be sent through a real-time Socket mes
 {
   "eventId": "event-88",
   "eventName": "Example City Festival",
-  "city": "Hanoi",
-  "country": "Vietnam",
+  "city": "Boston",
+  "country": "US",
   "startsAt": "2027-02-20T00:00:00Z",
   "endsAt": "2027-02-22T00:00:00Z",
-  "searchUrl": "https://example.com/search?city=Hanoi",
+  "searchUrl": "https://example.com/search?city=Boston",
   "requestedAt": "2026-11-20T08:00:00Z"
 }
 ```
@@ -1465,8 +1465,8 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
 {
   "eventId": "event-88",
   "requestId": "event-request-100",
-  "city": "Hanoi",
-  "country": "Vietnam",
+  "city": "Boston",
+  "country": "US",
   "providers": [
     {
       "providerId": "provider-12",
@@ -1475,8 +1475,8 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
       "logoUrl": "https://example.com/logo1.png",
       "overallRating": 4.5,
       "pricePerNight": {
-        "amount": 500000,
-        "currency": "VND"
+        "amount": 345.00,
+        "currency": "USD"
       }
     },
     {
@@ -1486,12 +1486,12 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
       "logoUrl": "https://example.com/logo2.png",
       "overallRating": 4.4,
       "pricePerNight": {
-        "amount": 280000,
-        "currency": "VND"
+        "amount": 500.00,
+        "currency": "USD"
       }
     }
   ],
-  "searchUrl": "https://example.com/search?city=Hanoi",
+  "searchUrl": "https://example.com/search?city=Boston",
   "generatedAt": "2026-11-20T08:00:01Z"
 }
 ```
