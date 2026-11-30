@@ -310,7 +310,7 @@ The exact paths and methods are design decisions rather than fixed SRS requireme
 | ID | Method | Endpoint | Provider | Consumer |
 |---|---|---|---|---|
 | SEARCH-01 | POST | `/providers/search` | PP | CP |
-| SEARCH-02 | GET | `/providers/{providerId}/rooms` | PP | CP |
+| SEARCH-02 | GET | `/branches/{branchId}/rooms` | PP | CP |
 | SEARCH-03 | GET | `/rooms/{roomId}` | PP | CP |
 | BOOK-00 | POST | `/bookings/quote` *(CP proposal)* | PP | CP |
 | BOOK-01 | POST | `/bookings` | PP | CP |
@@ -320,11 +320,11 @@ The exact paths and methods are design decisions rather than fixed SRS requireme
 | BOOK-05 | GET | `/customers/{customerId}/bookings` *(CP proposal)* | PP | CP |
 | REVIEW-01 | POST | `/reviews/eligibility-check` | PP | CP |
 | RATING-01 | GET | `/providers/{providerId}/ratings` | CP | PP |
-| RATING-02 | POST | `/rating-summaries/batch` *(CP proposal)* | CP | PP |
+| RATING-02 | POST | `/rating-summaries/batch` | CP | PP |
 | DISCOUNT-01 | GET | `/rooms/{roomId}/discount-policy` | PP | CP |
 | MEMBER-01 | GET | `/customers/{customerId}/membership` | CP | PP |
 | EVENT-01 | POST | `/events/recommendation-requests` | PP | CP |
-| EVENT-02 | Socket | `event.recommendations` | PP | CP |
+| EVENT-02 | Socket | `/topic/event.recommendations` | PP | CP |
 
 The REST paths above are relative to the corresponding backend's `/partner/v1` base URL.
 
@@ -347,35 +347,35 @@ An additional cross-squad PMS agreement is required for cross-ecosystem services
 
 Allow customers to search accommodation providers by destination, keyword, room type, provider category and services.
 
-Provider Portal performs authoritative multi-field Full-Text Search (FTS).
+A provider can have several branches (properties), so **each result is one branch** (D08). The result describes the branch as a whole and does not list individual rooms. After the customer picks a result, CP calls SEARCH-02 with its `branchId` to get the rooms.
 
-At Medium, room and service filters must support the SRS-required OR semantics.
+Provider Portal performs authoritative multi-field Full-Text Search (FTS).
 
 #### Request Fields
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | city | string | Yes | Destination city |
-| country | string | Yes | Destination country |
+| country | string | Yes | Destination country code: `US` or `CA` |
 | keyword | string | No | Search keyword |
-| providerTypes | string[] | No | Provider classifications |
-| roomBedTypes | string[] | No | Bed-type filters |
-| services | string[] | No | Requested amenities/services |
-| checkIn | string (date) | No | Check-in date |
-| checkOut | string (date) | No | Check-out date |
-| cursor | string or null | No | Pagination cursor |
-| limit | integer | No | Maximum results per page |
+| providerTypes | string[] | No | Provider type codes (§3.6) |
+| roomBedTypes | string[] | No | Bed type codes (§3.6) |
+| services | string[] | No | Service codes (§3.6) |
+| checkIn | string (date) | No | Check-in date. Send it together with `checkOut` |
+| checkOut | string (date) | No | Check-out date, after `checkIn` |
+| cursor | string or null | No | `nextCursor` from the previous page; `null` or left out for the first page |
+| limit | integer | No | Results per page, 1–50. Default 20 |
 
 #### Example Request
 
 ```json
 {
-  "city": "Hanoi",
-  "country": "Vietnam",
+  "city": "Boston",
+  "country": "US",
   "keyword": "wifi",
-  "providerTypes": ["Hotel"],
-  "roomBedTypes": ["Double Bed"],
-  "services": ["Free WiFi"],
+  "providerTypes": ["HOTEL"],
+  "roomBedTypes": ["DOUBLE_BED"],
+  "services": ["FREE_WIFI"],
   "checkIn": "2026-12-10",
   "checkOut": "2026-12-12",
   "cursor": null,
@@ -387,37 +387,32 @@ At Medium, room and service filters must support the SRS-required OR semantics.
 
 | Field | Type | Description |
 |---|---|---|
-| providers | ProviderSummary[] | Matching providers |
-| nextCursor | string or null | Next pagination cursor |
+| providers | ProviderSummary[] | Matching results, one per branch |
+| nextCursor | string or null | Send it back as `cursor` to get the next page; `null` on the last page |
 
-**ProviderSummary:**
+**ProviderSummary** (also used by EVENT-02):
 
-| Field | Type |
-|---|---|
-| providerId | string |
-| providerName | string |
-| accommodationType | string |
-| city | string |
-| logoUrl | string or null |
-| overallRating | number or null |
-| startingPricePerNight | Money or null |
-| amenities | string[] |
-| availableRoomQuantity | integer |
-| roomBedTypesOffered | string[] |
-| reviewCount | integer |
-| comments | CommentSummary[] |
+| Field | Type | Description |
+|---|---|---|
+| providerId | string | Provider that owns the branch |
+| providerName | string | Provider name |
+| branchId | string | The branch this result is about |
+| branchName | string | Branch name |
+| branchAddress | string | Branch street address |
+| accommodationType | string | Provider type code (§3.6) |
+| city | string | City of the branch |
+| country | string | Country code of the branch: `US` or `CA` |
+| logoUrl | string or null | Provider logo |
+| overallRating | number or null | Provider's rating from CP, all branches together |
+| reviewCount | integer or null | Number of active reviews for the provider, from CP |
+| startingPricePerNight | Money | Cheapest matching room at the branch, before any discount |
+| amenities | string[] | Service codes offered by the branch's matching rooms |
+| availableRoomQuantity | integer | Total across the branch's matching rooms: rooms free for the whole stay, or all rooms when no dates are sent |
+| roomBedTypesOffered | string[] | Bed type codes offered by the branch's matching rooms |
 
-> **CP proposal — pending PP agreement.** PP-SEARCH-S02 requires provider summaries to include **offered room types, rating and comments**, so `roomBedTypesOffered`, `reviewCount` and `comments` are added. PP obtains `overallRating`, `reviewCount` and `comments` from CP through RATING-02.
+`amenities`, `availableRoomQuantity` and `roomBedTypesOffered` are totals for the branch, not details of individual rooms. PP-SEARCH-S02 requires quantity, services and offered room types in the summary.
 
-**CommentSummary** (3 most recent active reviews):
-
-| Field | Type |
-|---|---|
-| reviewId | string |
-| overallScore | integer (1–5) |
-| excerpt | string (first 200 characters) |
-| reviewerDisplayName | string (masked, e.g. `du***`) |
-| createdAt | string (timestamp) |
+**Review comments are not included (D14).** CP already owns every review and comment, so sending them from CP to PP and back to CP would only add delay and a second copy. CP adds its own comments to the results it displays, using `providerId`. PP-SEARCH-S02 lists comments among the data PP returns, so both teams are asking the lecturer whether CP may add them instead. If the answer is no, PP will return them.
 
 #### Example Response
 
@@ -427,93 +422,121 @@ At Medium, room and service filters must support the SRS-required OR semantics.
     {
       "providerId": "provider-12",
       "providerName": "Example Hotel",
-      "accommodationType": "Hotel",
-      "city": "Hanoi",
+      "branchId": "branch-03",
+      "branchName": "Back Bay",
+      "branchAddress": "100 Example Street",
+      "accommodationType": "HOTEL",
+      "city": "Boston",
+      "country": "US",
       "logoUrl": "https://example.com/logo.png",
       "overallRating": 4.5,
-      "startingPricePerNight": {
-        "amount": 500000,
-        "currency": "VND"
-      },
-      "amenities": ["Free WiFi"],
-      "availableRoomQuantity": 3,
-      "roomBedTypesOffered": ["Double Bed"],
       "reviewCount": 20,
-      "comments": [
-        {
-          "reviewId": "review-11",
-          "overallScore": 5,
-          "excerpt": "Good stay, friendly staff",
-          "reviewerDisplayName": "du***",
-          "createdAt": "2026-11-18T09:00:00Z"
-        }
-      ]
+      "startingPricePerNight": {
+        "amount": 120.00,
+        "currency": "USD"
+      },
+      "amenities": ["FREE_WIFI"],
+      "availableRoomQuantity": 3,
+      "roomBedTypesOffered": ["DOUBLE_BED"]
     }
   ],
   "nextCursor": null
 }
 ```
 
+#### Example Error
+
+`400 Bad Request`: the check-out date is before the check-in date.
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "Request validation failed",
+  "correlationId": "req-2001",
+  "details": [
+    {
+      "field": "checkOut",
+      "message": "must be after checkIn"
+    }
+  ]
+}
+```
+
 #### Business Rules
 
 - Provider Portal owns search and availability data.
-- Search must support case-insensitive keyword behavior.
-- Medium requires multi-field FTS.
-- Room and service filters must follow the agreed OR semantics.
-- Results must support lazy loading.
+- Keyword search ignores upper and lower case.
+- **FTS fields:** provider name, provider type, bed type names and service names.
+- **Filter combination (D10):** values inside one filter (e.g. two `services`) are combined with OR; different filters and the keyword are combined with AND. This matches the SRS example in PP-SEARCH-M01 ("Single Bed Free WiFi Homestay" returns Homestay providers offering Single Bed **and** Free WiFi).
+- **Branches:** a provider with two matching branches in the city appears twice, once per `branchId`. Both results show the same rating, because CP rates the whole provider.
+- **Availability (D11):** a room is taken by a pending or confirmed booking, or by a quote hold that has not expired. The check-out day is free. When dates are sent, only branches with at least one matching free room are returned.
+- **Paging (D12):** 20 results per page by default, at most 50. CP sends `nextCursor` back unchanged with the same filters and dates. `nextCursor` is `null` on the last page. An invalid `cursor` or `limit` returns `400 VALIDATION_FAILED`.
+- **Ratings (D13):** PP gets `overallRating` and `reviewCount` through RATING-02 and keeps each answer for 10 minutes. A provider with no reviews has `overallRating: null` and `reviewCount: 0`. If CP cannot be reached and PP has no saved answer, both are `null` and the search still succeeds.
 - Customer Portal displays provider classifications.
 - Private provider account data must not be exposed.
-
-The teams must finalize the exact FTS grouping, OR-filter behavior, sorting and pagination rules.
-
-> **CP proposal — pending PP agreement.**
-
-- **FTS fields:** provider name, provider type, bed type names and service names.
-- **Filter combination:** values inside one filter (e.g. two `services`) are combined with OR; different filters and the keyword are combined with AND. This matches the SRS example in CP-SEARCH-M01 ("Single Bed Free WiFi Homestay" returns Homestay providers offering Single Bed **and** Free WiFi).
 
 **Related Requirements:** CP-SEARCH-S01/S02, CP-SEARCH-M01/M02/M03, PP-SEARCH-S01/S02, PP-SEARCH-M01/M02.
 
 ---
 
-### 5.2 SEARCH-02 — Retrieve Provider Rooms
+### 5.2 SEARCH-02 — Retrieve Branch Rooms
 
 **Provider:** PP  
 **Consumer:** CP  
 **Method:** GET  
-**Endpoint:** `/partner/v1/providers/{providerId}/rooms`
+**Endpoint:** `/partner/v1/branches/{branchId}/rooms`
 
-**Purpose:** Retrieve available room listings belonging to a selected accommodation provider.
+**Purpose:** Retrieve the room listings of the branch the customer picked from the SEARCH-01 results (D08).
 
 #### Request Fields
 
 Path and query parameters:
 
-| Field | Type | Required |
-|---|---|---|
-| providerId | string | Yes |
-| checkIn | string (date) | No |
-| checkOut | string (date) | No |
-| cursor | string | No |
-| limit | integer | No |
+| Field | Type | Required | Description |
+|---|---|---|---|
+| branchId | string | Yes | Path value: `branchId` from SEARCH-01 or EVENT-02 |
+| checkIn | string (date) | No | Check-in date. Send it together with `checkOut` |
+| checkOut | string (date) | No | Check-out date, after `checkIn` |
+| cursor | string | No | `nextCursor` from the previous page; left out for the first page |
+| limit | integer | No | Rooms per page, 1–50. Default 20 |
+
+#### Example Request
+
+```http
+GET /partner/v1/branches/branch-03/rooms?checkIn=2026-12-10&checkOut=2026-12-12&limit=20
+Authorization: Bearer <CP-service-token>
+Accept: application/json
+```
+
+The same path and query values as JSON (a GET request has no body):
+
+```json
+{
+  "branchId": "branch-03",
+  "checkIn": "2026-12-10",
+  "checkOut": "2026-12-12",
+  "limit": 20
+}
+```
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| rooms | RoomSummary[] |
-| nextCursor | string or null |
+| Field | Type | Description |
+|---|---|---|
+| rooms | RoomSummary[] | Room listings of this branch |
+| nextCursor | string or null | Send it back as `cursor` to get the next page; `null` on the last page |
 
 **RoomSummary:**
 
-| Field | Type |
-|---|---|
-| roomId | string |
-| roomName | string |
-| bedType | string |
-| availableQuantity | integer |
-| pricePerNight | Money |
-| imageUrls | string[] |
-| amenities | string[] |
+| Field | Type | Description |
+|---|---|---|
+| roomId | string | Room listing |
+| roomName | string | Room listing name |
+| bedType | string | Bed type code (§3.6) |
+| availableQuantity | integer | Rooms free for the whole stay, or all rooms of this listing when no dates are sent |
+| pricePerNight | Money | Price per night, before any discount |
+| imageUrls | string[] | Room images |
+| amenities | string[] | Service codes (§3.6) |
 
 #### Example Response
 
@@ -523,18 +546,18 @@ Path and query parameters:
     {
       "roomId": "room-101",
       "roomName": "Deluxe Double",
-      "bedType": "Double Bed",
+      "bedType": "DOUBLE_BED",
       "availableQuantity": 3,
       "pricePerNight": {
-        "amount": 500000,
-        "currency": "VND"
+        "amount": 120.00,
+        "currency": "USD"
       },
       "imageUrls": [
         "https://example.com/room.jpg"
       ],
       "amenities": [
-        "Free WiFi",
-        "Air Conditioning"
+        "FREE_WIFI",
+        "AIR_CONDITIONING"
       ]
     }
   ],
@@ -542,11 +565,32 @@ Path and query parameters:
 }
 ```
 
-**Business Rules:**
+#### Example Error
 
-- Only available rooms should appear when availability filtering is requested.
+`400 Bad Request`: the page size is above the maximum.
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "Request validation failed",
+  "correlationId": "req-2002",
+  "details": [
+    {
+      "field": "limit",
+      "message": "must be between 1 and 50"
+    }
+  ]
+}
+```
+
+#### Business Rules
+
+- Only rooms of the requested branch are returned, never rooms of the provider's other branches.
+- When dates are sent, only rooms that are free for the whole stay are returned (D11, same rule as SEARCH-01).
 - Quantity must reflect authoritative provider-side inventory.
 - Images and room classifications must match provider records.
+- Paging follows the same rules as SEARCH-01 (D12).
+- An unknown `branchId` returns HTTP `404`.
 
 **Related Requirements:** CP-SEARCH-S03, PP-SEARCH-S03.
 
@@ -1088,50 +1132,91 @@ The final delivery/retry mechanism for these REST notifications must be agreed.
 
 **Purpose:**
 
-Allow Provider Portal to retrieve Customer Portal's authoritative rating statistics and comments for an accommodation provider.
+Allow Provider Portal to retrieve Customer Portal's authoritative rating statistics and comments for an accommodation provider. PP shows them on the provider's statistics page.
 
 #### Request Fields
 
-| Field | Type | Required |
-|---|---|---|
-| providerId | string | Yes |
-| includeComments | boolean | No |
-| includeSubcategories | boolean | No |
-| includePresetFeedback | boolean | No |
-| cursor | string or null | No |
-| limit | integer | No |
+Path and query parameters:
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| providerId | string | Yes | Path value |
+| includeComments | boolean | No | Default `true`. When `false`, `comments` is `[]` |
+| includeSubcategories | boolean | No | Default `true`. When `false`, `subcategories` is `null` |
+| includePresetFeedback | boolean | No | Default `true`. When `false`, `presetFeedback` is `[]` |
+| cursor | string | No | `nextCursor` from the previous page of comments; left out for the first page |
+| limit | integer | No | Comments per page, 1–50. Default 20 |
+
+#### Example Request
+
+```http
+GET /partner/v1/providers/provider-12/ratings?includeComments=true&includeSubcategories=true&includePresetFeedback=true&limit=20
+Authorization: Bearer <PP-service-token>
+Accept: application/json
+```
+
+The same path and query values as JSON (a GET request has no body):
+
+```json
+{
+  "providerId": "provider-12",
+  "includeComments": true,
+  "includeSubcategories": true,
+  "includePresetFeedback": true,
+  "limit": 20
+}
+```
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| providerId | string |
-| reviewCount | integer |
-| overall | RatingAggregate |
-| subcategories | object |
-| presetFeedback | object[] |
-| comments | object[] |
-| nextCursor | string or null |
+| Field | Type | Description |
+|---|---|---|
+| providerId | string | Provider the statistics are about |
+| reviewCount | integer | Number of active reviews |
+| overall | RatingAggregate | Overall rating, entered separately by customers |
+| subcategories | SubcategoryRatings or null | Service, Friendliness and Room ratings |
+| presetFeedback | PresetFeedback[] | One entry per preset option |
+| comments | RatingComment[] | Active review comments, one page at a time |
+| nextCursor | string or null | Next page of comments; `null` on the last page |
 
 **RatingAggregate:**
 
+| Field | Type | Description |
+|---|---|---|
+| average | number or null | 1.0–5.0; `null` when there are no ratings |
+| ratingCount | integer | Number of reviews that gave this rating |
+
+**SubcategoryRatings:**
+
 | Field | Type |
 |---|---|
-| average | number |
-| ratingCount | integer |
+| service | RatingAggregate |
+| friendliness | RatingAggregate |
+| room | RatingAggregate |
 
-**PresetFeedback entry:**
+**PresetFeedback:**
 
-| Field | Type |
-|---|---|
-| subcategory | string |
-| optionId | string |
-| starGroup | string (`1-2`, `3`, `4-5`) *(CP proposal)* |
-| label | string *(CP proposal — PP needs the text to display the option)* |
-| count | integer |
-| percentage | number |
+| Field | Type | Description |
+|---|---|---|
+| subcategory | string | `service`, `friendliness` or `room` |
+| optionId | string | ID of the option |
+| starGroup | string | `1-2`, `3` or `4-5` |
+| label | string | Text PP displays for the option |
+| count | integer | Number of reviews that selected the option |
+| percentage | integer or null | See the percentage rule below; `null` when no review rated the subcategory |
+
+**RatingComment:**
+
+| Field | Type | Description |
+|---|---|---|
+| reviewId | string | ID of the review |
+| overallScore | integer | 1–5 |
+| comment | string | Comment text |
+| reviewerDisplayName | string | Masked name, e.g. `du***` |
 
 #### Example Response
+
+This example shows two of the preset options.
 
 ```json
 {
@@ -1163,6 +1248,14 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
       "label": "The food is delicious",
       "count": 12,
       "percentage": 60
+    },
+    {
+      "subcategory": "service",
+      "optionId": "service-positive-2",
+      "starGroup": "4-5",
+      "label": "Check-in was quick",
+      "count": 7,
+      "percentage": 35
     }
   ],
   "comments": [
@@ -1177,61 +1270,125 @@ Allow Provider Portal to retrieve Customer Portal's authoritative rating statist
 }
 ```
 
+#### Example Error
+
+`400 Bad Request`: the page size is not valid.
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "Request validation failed",
+  "correlationId": "req-2003",
+  "details": [
+    {
+      "field": "limit",
+      "message": "must be between 1 and 50"
+    }
+  ]
+}
+```
+
 #### Business Rules
 
-- CP calculates and owns all authoritative rating statistics.
-- PP retrieves and displays CP's calculated results.
-- Overall rating is independently entered on a 1–5 scale.
-- Overall is not calculated from the subcategories.
-- Medium supports Service, Friendliness and Room subcategories.
-- Each subcategory has a 1–5 rating scale.
-- Each applicable star group has two preset feedback options.
-- A customer may select zero, one or both applicable options.
-- CP returns the counts and percentages for preset feedback.
-- Archived reviews must be excluded from ordinary active statistics.
-- Real-time rating synchronization is not required.
-
-The exact aggregation formulas, rounding and percentage denominators must be agreed.
-
-> **CP proposal — pending PP agreement.**
-
-- **Percentage denominator:** `percentage = count of reviews that selected the option / number of reviews that rated that subcategory × 100`.
+- CP calculates and owns all authoritative rating statistics, including the preset feedback percentages. PP displays them and never recalculates them.
+- Statistics cover the whole provider, all branches together (D16).
+- Overall rating is independently entered on a 1–5 scale. It is not calculated from the subcategories and has no preset options.
+- Service, Friendliness and Room are each rated on a 1–5 scale.
+- The stars given in a subcategory decide which star group applies: 1–2, 3 or 4–5. Each star group has two preset options. A customer may select zero, one or both.
+- **Percentage (D16):** `percentage = reviews that selected the option / reviews that rated that subcategory × 100`. In the example, 12 of the 20 reviews that rated Service selected the first option, so it is 60%. A customer can select both options, so percentages do not have to add up to 100.
+- **Rounding (D16):** averages have 1 decimal and percentages are whole numbers, both rounded half up.
+- **No data (D16):** CP sends `null` for an average or percentage it cannot calculate, not `0`. Counts are `0`.
+- Archived reviews are not counted in any figure and their comments are not returned.
 - **Reviewer display:** registration has no name field, so `reviewerDisplayName` is the first 2 characters of the email local part + `***`. No email or phone is returned.
+- Real-time rating updates are not required. PP keeps each answer for 10 minutes (D13).
+
+**Related Requirements:** CP-RATING-M01/M02/M03, PP-RATING-S01/M01.
 
 ---
 
 ### 5.9a RATING-02 — Rating Summaries for Many Providers
 
-> **CP proposal — pending PP agreement.**
-
-**Provider:** CP
-**Consumer:** PP
-**Method:** POST
+**Provider:** CP  
+**Consumer:** PP  
+**Method:** POST  
 **Endpoint:** `/partner/v1/rating-summaries/batch`
 
-**Purpose:** SEARCH-01 returns rating and comments for every provider (PP-SEARCH-S02), and EVENT-02 needs ratings to pick the top two (PP-EVENT-S02). Ratings are owned by CP and must not be recalculated by PP (PP-RATING-S01), so PP requests them for many providers in one call.
+**Purpose:** SEARCH-01 shows a rating for every result (PP-SEARCH-S02), and EVENT-02 needs ratings to pick the top two (PP-EVENT-S02). CP owns the ratings and PP must not recalculate them (PP-RATING-S01), so PP asks for many providers in one request (D13).
 
 #### Request Fields
 
-| Field | Type | Required |
-|---|---|---|
-| providerIds | string[] (max 50) | Yes |
+| Field | Type | Required | Description |
+|---|---|---|---|
+| providerIds | string[] | Yes | 1–50 different provider IDs |
+
+#### Example Request
+
+```json
+{
+  "providerIds": ["provider-12", "provider-13"]
+}
+```
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| summaries | object[] |
-| summaries[].providerId | string |
-| summaries[].overallRating | number or null |
-| summaries[].reviewCount | integer |
-| summaries[].comments | CommentSummary[] (3 most recent) |
+| Field | Type | Description |
+|---|---|---|
+| summaries | RatingSummary[] | One entry for each requested provider ID |
 
-Providers without reviews return `overallRating: null`, `reviewCount: 0`, `comments: []`.
+**RatingSummary:**
+
+| Field | Type | Description |
+|---|---|---|
+| providerId | string | Requested provider ID |
+| overallRating | number or null | Average Overall rating with 1 decimal, same value as `overall.average` in RATING-01 |
+| reviewCount | integer | Number of active reviews |
+
+#### Example Response
+
+```json
+{
+  "summaries": [
+    {
+      "providerId": "provider-12",
+      "overallRating": 4.5,
+      "reviewCount": 20
+    },
+    {
+      "providerId": "provider-13",
+      "overallRating": null,
+      "reviewCount": 0
+    }
+  ]
+}
+```
+
+#### Example Error
+
+`400 Bad Request`: the list of provider IDs is empty.
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "Request validation failed",
+  "correlationId": "req-2004",
+  "details": [
+    {
+      "field": "providerIds",
+      "message": "must contain between 1 and 50 provider IDs"
+    }
+  ]
+}
+```
+
+#### Business Rules
+
+- A provider without reviews returns `overallRating: null` and `reviewCount: 0`.
+- The rating covers the whole provider, all branches together (D16).
+- When PP needs more than 50 providers, it sends several requests.
+- PP keeps each answer for 10 minutes, including answers for providers without reviews (D13).
+- **Review comments are not included (D14)**, for the reason given in SEARCH-01: CP already owns them and adds them to its own pages. The same lecturer question applies. If PP must return comments in SEARCH-01, they are added here as well.
 
 **Related Requirements:** PP-SEARCH-S02, PP-EVENT-S02, PP-RATING-S01.
-
-**Related Requirements:** CP-RATING-M01/M02/M03, PP-RATING-S01/M01.
 
 ---
 
@@ -1359,24 +1516,21 @@ Proposed `purpose` values:
 
 **Purpose:**
 
-Customer Portal supplies regional event and city information to Provider Portal.
-
-Provider Portal identifies the two most highly rated accommodation providers in the selected city.
-
-At Medium, the recommendation result must be sent through a real-time Socket message.
+When a Premium customer favorites an event, CP sends the event and its city to PP. PP accepts the request, picks the two most highly rated accommodation providers in that city, and sends them in the real-time EVENT-02 message (D23).
 
 #### Request Fields
 
-| Field | Type |
-|---|---|
-| eventId | string |
-| eventName | string |
-| city | string |
-| country | string |
-| startsAt | string (timestamp) |
-| endsAt | string (timestamp) |
-| searchUrl | string |
-| requestedAt | string (timestamp) |
+| Field | Type | Required | Description |
+|---|---|---|---|
+| eventId | string | Yes | CP's event ID |
+| eventName | string | Yes | Event name |
+| city | string | Yes | City of the event |
+| country | string | Yes | Country code of the event: `US` or `CA` |
+| startsAt | string (timestamp) | Yes | Event start, in UTC |
+| endsAt | string (timestamp) | Yes | Event end, in UTC, not before `startsAt` |
+| requestedAt | string (timestamp) | Yes | When CP sent the request, in UTC |
+
+PP does not need a search link. CP builds the link to its own search page from `city` and `country`.
 
 #### Example Request
 
@@ -1384,22 +1538,23 @@ At Medium, the recommendation result must be sent through a real-time Socket mes
 {
   "eventId": "event-88",
   "eventName": "Example City Festival",
-  "city": "Hanoi",
-  "country": "Vietnam",
-  "startsAt": "2027-02-20T00:00:00Z",
-  "endsAt": "2027-02-22T00:00:00Z",
-  "searchUrl": "https://example.com/search?city=Hanoi",
+  "city": "Toronto",
+  "country": "CA",
+  "startsAt": "2027-02-20T15:00:00Z",
+  "endsAt": "2027-02-22T23:00:00Z",
   "requestedAt": "2026-11-20T08:00:00Z"
 }
 ```
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| accepted | boolean |
-| eventId | string |
-| requestId | string |
+`202 Accepted`
+
+| Field | Type | Description |
+|---|---|---|
+| accepted | boolean | Always `true` in a `202` response |
+| eventId | string | Copied from the request |
+| requestId | string | New ID created by PP for this request and copied into EVENT-02 |
 
 #### Example Response
 
@@ -1411,7 +1566,30 @@ At Medium, the recommendation result must be sent through a real-time Socket mes
 }
 ```
 
-The REST response acknowledges that the request was accepted. It is not a replacement for the required real-time Socket recommendation response.
+#### Example Error
+
+`400 Bad Request`: the city is missing.
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "Request validation failed",
+  "correlationId": "req-2005",
+  "details": [
+    {
+      "field": "city",
+      "message": "is required"
+    }
+  ]
+}
+```
+
+#### Business Rules
+
+- The REST response only says that PP accepted the request. The recommendations always come in the EVENT-02 message.
+- CP connects and subscribes to EVENT-02 before it calls EVENT-01.
+- EVENT-02 can arrive before the EVENT-01 response. CP then keeps the message until it has the response with the same `requestId`.
+- CP sends no customer details. Only CP knows which customer favorited the event.
 
 **Related Requirements:** CP-EVENT-M01/M02, PP-EVENT-S01/M01.
 
@@ -1421,8 +1599,9 @@ The REST response acknowledges that the request was accepted. It is not a replac
 
 **Provider/Publisher:** PP  
 **Consumer/Receiver:** CP  
-**Protocol:** Real-time Socket  
-**Proposed Socket Event:** `event.recommendations`
+**Protocol:** Real-time Socket: STOMP over WebSocket (Spring WebSocket on PP)  
+**Connection address:** `wss://{provider-backend-host}/partner/v1/live`  
+**Topic:** `/topic/event.recommendations`
 
 **Purpose:**
 
@@ -1430,28 +1609,43 @@ Provider Portal sends accommodation recommendations for a favorited regional eve
 
 Customer Portal then displays a real-time in-app notification to the eligible customer.
 
+#### Connection
+
+| Step | Rule |
+|---|---|
+| Who runs it | PP runs the socket server. CP's backend connects as the client and passes notifications on to the customer's browser. Browsers never connect to this address. |
+| Signing in | CP sends its signed pass (§3.3) in the STOMP `CONNECT` frame, in the header `Authorization: Bearer <CP-service-token>`. PP checks the pass before it accepts the connection and refuses an invalid or expired one. Only `CP_SERVICE` may subscribe. |
+| Pass expiry | PP checks the pass when CP connects. An open connection stays open after the pass expires. Every new connection needs a new pass. |
+| Subscribing | After PP replies `CONNECTED`, CP sends a STOMP `SUBSCRIBE` frame for `/topic/event.recommendations`. |
+| Noticing a lost connection | Both sides send a STOMP heartbeat every 10 seconds. |
+| Reconnecting | CP reconnects after 1 s, 2 s, 4 s and so on, up to 30 s between tries, until it succeeds. It uses a new pass each time, then subscribes again. |
+| Missed messages | PP does not store EVENT-02 messages or send them again. After reconnecting, CP calls EVENT-01 again for each request that got no EVENT-02 message. It gets a new `requestId` and ignores any later message with the old one. |
+| Confirming delivery | CP does not send an acknowledgement. |
+
+#### Example Subscription
+
+```text
+SUBSCRIBE
+id:event-recommendations
+destination:/topic/event.recommendations
+
+^@
+```
+
+`^@` is the NULL character that ends every STOMP frame. EVENT-02 is a message from PP, so it has no JSON request. The EVENT-01 JSON request starts it.
+
 #### Message Fields
 
-| Field | Type |
-|---|---|
-| eventId | string |
-| requestId | string |
-| city | string |
-| country | string |
-| providers | EventProvider[] |
-| searchUrl | string |
-| generatedAt | string (timestamp) |
+| Field | Type | Description |
+|---|---|---|
+| eventId | string | Copied from EVENT-01 |
+| requestId | string | The `requestId` PP returned for EVENT-01 |
+| city | string | Copied from EVENT-01 |
+| country | string | Copied from EVENT-01 |
+| providers | ProviderSummary[] | 0, 1 or 2 results, best first. Same format as SEARCH-01 (§5.1) |
+| generatedAt | string (timestamp) | When PP created the message, in UTC |
 
-**EventProvider:**
-
-| Field | Type |
-|---|---|
-| providerId | string |
-| providerName | string |
-| accommodationType | string |
-| logoUrl | string or null |
-| overallRating | number |
-| pricePerNight | Money |
+An event message has no stay dates or room filters. So `startingPricePerNight` is the branch's cheapest room, and `amenities`, `availableRoomQuantity` and `roomBedTypesOffered` cover all rooms at the branch.
 
 #### Example Socket Payload
 
@@ -1459,34 +1653,69 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
 {
   "eventId": "event-88",
   "requestId": "event-request-100",
-  "city": "Hanoi",
-  "country": "Vietnam",
+  "city": "Toronto",
+  "country": "CA",
   "providers": [
     {
-      "providerId": "provider-12",
+      "providerId": "provider-21",
       "providerName": "Example Hotel",
-      "accommodationType": "Hotel",
+      "branchId": "branch-31",
+      "branchName": "Downtown",
+      "branchAddress": "200 Example Street West",
+      "accommodationType": "HOTEL",
+      "city": "Toronto",
+      "country": "CA",
       "logoUrl": "https://example.com/logo1.png",
       "overallRating": 4.5,
-      "pricePerNight": {
-        "amount": 500000,
-        "currency": "VND"
-      }
+      "reviewCount": 20,
+      "startingPricePerNight": {
+        "amount": 120.00,
+        "currency": "USD"
+      },
+      "amenities": ["FREE_WIFI", "AIR_CONDITIONING"],
+      "availableRoomQuantity": 12,
+      "roomBedTypesOffered": ["DOUBLE_BED"]
     },
     {
-      "providerId": "provider-13",
+      "providerId": "provider-22",
       "providerName": "Sample Hostel",
-      "accommodationType": "Hostel",
+      "branchId": "branch-32",
+      "branchName": "Harbourfront",
+      "branchAddress": "300 Sample Avenue",
+      "accommodationType": "MOTEL_HOSTEL",
+      "city": "Toronto",
+      "country": "CA",
       "logoUrl": "https://example.com/logo2.png",
       "overallRating": 4.4,
-      "pricePerNight": {
-        "amount": 280000,
-        "currency": "VND"
-      }
+      "reviewCount": 15,
+      "startingPricePerNight": {
+        "amount": 65.00,
+        "currency": "USD"
+      },
+      "amenities": ["FREE_WIFI"],
+      "availableRoomQuantity": 8,
+      "roomBedTypesOffered": ["BUNK_BED"]
     }
   ],
-  "searchUrl": "https://example.com/search?city=Hanoi",
   "generatedAt": "2026-11-20T08:00:01Z"
+}
+```
+
+#### Example Error
+
+If CP subscribes to a topic that does not exist, PP sends a STOMP `ERROR` frame with this JSON body and closes the connection.
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "Subscription validation failed",
+  "correlationId": "req-2006",
+  "details": [
+    {
+      "field": "destination",
+      "message": "must be /topic/event.recommendations"
+    }
+  ]
 }
 ```
 
@@ -1495,27 +1724,13 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
 1. CP owns regional events and their administrative data.
 2. CP owns customer event favorites.
 3. Only active Premium customers may favorite events.
-4. PP retrieves the two most highly rated accommodation providers in the event's city.
-5. PP returns the recommendation through a real-time Socket message.
-6. CP displays the event information, city, recommendations and search link.
-7. CP must ensure notifications reach only eligible customers associated with the relevant event.
-8. The search link opens CP's accommodation search interface for the event city.
-
-The teams must agree on:
-
-- Socket endpoint and connection ownership.
-- Authentication for the connection.
-- Event and request correlation.
-- Delivery acknowledgements.
-- Reconnection behavior.
-- Rules for handling fewer than two available providers.
-- Provider rating tie-breaking.
-
-> **CP proposal — pending PP agreement.**
-
-- **Connection ownership:** PP runs the socket server; CP's backend connects as the client and forwards notifications to the customer's browser.
-- **Correlation:** PP copies the `requestId` returned by EVENT-01 into the socket message.
-- **Ranking:** highest `overallRating` → more `reviewCount` → lower `pricePerNight`. Providers without reviews rank last. If fewer than two providers exist in the city, `providers` contains only those found (possibly empty).
+4. PP picks the two most highly rated accommodation providers that have a branch with at least one room listing in the event's city. It gets the ratings through RATING-02.
+5. **Ranking (D24):** highest `overallRating`, then more reviews (`reviewCount`), then the provider that joined PP first. Providers without reviews rank last and only fill an empty place. If CP cannot be reached and PP has no saved rating for a provider, PP ranks that provider as if it had no reviews.
+6. **Number of results (D24):** PP sends 0, 1 or 2 results. With none, `providers` is `[]` and PP still sends the message.
+7. **Branches (D08):** each provider appears at most once. If it has several branches in the city, PP sends the one with the cheapest room. If prices are equal, PP sends the branch that was created first.
+8. CP matches the message to its request with `requestId` and ignores a `requestId` it has already handled.
+9. CP displays the event information, city, recommendations and a search link. CP builds this link itself, and it opens CP's search page for the event city.
+10. CP must ensure notifications reach only eligible customers associated with the relevant event. PP's message contains no customer details.
 
 **Related Requirements:** CP-EVENT-M01/M02/M03, PP-EVENT-S01/S02/M01.
 
