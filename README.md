@@ -507,7 +507,7 @@ Path and query parameters:
   "providerId": "provider-12",
   "branchId": "branch-03",
   "checkIn": "2026-12-10",
-  "checkOut": "2026-12-12",
+  "checkOut": "2026-12-12"
 }
 
 #### Response Fields
@@ -589,7 +589,7 @@ Path and query parameters:
 {
   "roomId": "room-101",
   "checkIn": "2026-12-10",
-  "checkOut": "2026-12-12",
+  "checkOut": "2026-12-12"
 }
 ```
 
@@ -849,7 +849,7 @@ The customer identity and scope must be verified, not blindly trusted.
 ```json
 {
   "customerId": "customer-101",
-  "bookingId": "booking-900",
+  "bookingId": "booking-900"
 }
 ```
 
@@ -918,7 +918,7 @@ Customer Portal must use authoritative booking information to display the requir
 {
   "customerId": "customer-101",
   "cursor": null,
-  "limit": 20,
+  "limit": 20
 }
 ```
 
