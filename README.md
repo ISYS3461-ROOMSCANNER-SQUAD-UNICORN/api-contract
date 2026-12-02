@@ -1,8 +1,9 @@
 # RoomScanner — Squad API Contract
 
-**Document Version:** 0.3 (CP proposals added)  
+**Document Version:** 0.4 (PP decisions applied)  
 **Prepared Date:** 20 November 2026  
-**Status:** Draft — Pending CP/PP Team Approval  
+**Last Updated:** 2 December 2026  
+**Status:** Draft — sent to CP for review  
 **GitHub Organization:** `ISYS3461-ROOMSCANNER-SQUAD-UNICORN`  
 **Repository:** `api-contract`  
 **Integration Level:** Medium  
@@ -165,7 +166,7 @@ Each subsystem remains responsible for the resources it owns.
 
 ## 3. API Design Conventions
 
-The following conventions are proposed and must be agreed by both teams.
+The following conventions apply to both teams.
 
 ### 3.1 Base URLs
 
@@ -2241,26 +2242,26 @@ The following decisions are not fixed by the SRS and must be confirmed by both t
 - [x] Integration level selected: Medium.
 - [x] Backend architecture selected: Modular Monolith.
 - [ ] Frontend architecture choices recorded separately.
-- [ ] Two service countries confirmed.
+- [x] Two service countries confirmed: USA and Canada, prices in USD.
 - [ ] REST endpoint paths and HTTP methods approved.
 - [ ] Request and response field names approved.
 - [ ] Required versus optional JSON fields confirmed.
-- [ ] Authentication and service credential strategy agreed.
-- [ ] Error codes and failure responses agreed.
-- [ ] Search filters and OR semantics clarified.
-- [ ] Pagination and lazy-loading rules agreed.
+- [x] Authentication strategy agreed: signed short-lived service passes over HTTPS (§3.3). Credential set-up between the teams still to arrange.
+- [x] Error codes and failure responses agreed (§3.5).
+- [x] Search filters clarified: "any of" inside one filter, "all of" across filters (§5.1).
+- [x] Pagination agreed: 20 results per page with a next-page token (§5.1).
 - [x] Booking date/timezone handling documented in §3.7 (property-local dates; UTC timestamps).
 - [x] S4 USD quote calculation and rounding documented in §3.7; CP pays the returned total.
-- [ ] Booking and cancellation state transitions confirmed.
-- [ ] Payment reference verification agreed.
-- [ ] Separate Medium payout/transfer mechanism agreed.
+- [x] Booking and cancellation state transitions documented (§5.6, §6.3).
+- [x] Payment reference verification documented (§5.4).
+- [x] Separate return payout through PayPal documented (§5.6, §6.5).
 - [x] Successful payment followed by unavailable inventory: automatic return payout and 409 ROOM_NOT_AVAILABLE (§5.4).
 - [ ] Rating aggregation and percentage formulas approved.
-- [ ] Discount calculation and eligibility timing agreed.
+- [x] Discounts: percentage only, fixed when the quote is made (§5.3a); DISCOUNT-01 no longer used.
 - [ ] Socket endpoint, events and delivery rules approved.
 - [ ] PMS integration ownership and external contract agreed.
 - [ ] CP team has reviewed the contract.
-- [ ] PP team has reviewed the contract.
+- [x] PP team has reviewed the contract (v0.4).
 - [ ] Final agreed version committed to GitHub.
 
 ---
@@ -2283,6 +2284,8 @@ Once both teams have reviewed the APIs and agreed on the interfaces, this docume
 |---|---|---|
 | 0.1 | 20 Nov 2026 | Initial proposed API Contract covering multiple achievement levels |
 | 0.2 | 20 Nov 2026 | Revised contract targeting Medium integration and Modular Monolith backend architecture |
+| 0.3 | 23 Nov 2026 | Customer Portal proposals added |
+| 0.4 | 2 Dec 2026 | PP decisions applied: USA and Canada with USD amounts; codes for every fixed list; one search result per branch; price quote with a 15-minute hold (BOOK-00) and one shared booking format; REVIEW-01, MEMBER-01 and DISCOUNT-01 no longer used; cancelling rules, notice retries and return payout states; signed service passes, HTTPS and the fixed error list; event suggestions over STOMP. Still open: the rating percentage rule (D16) and the event top-two flow, to confirm with CP. |
 
 ---
 
