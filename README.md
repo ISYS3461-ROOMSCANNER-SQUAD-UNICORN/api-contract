@@ -1514,7 +1514,7 @@ The same path and query values as JSON (a GET request has no body):
 | starGroup | string | `1-2`, `3` or `4-5` |
 | label | string | Text PP displays for the option |
 | count | integer | Number of reviews that selected the option |
-| percentage | integer or null | See the percentage rule below; `null` when no review rated the subcategory |
+| percentage | integer or null | See the percentage rule below; `null` when no review is in that star group |
 
 **RatingComment:**
 
@@ -1557,7 +1557,7 @@ This example shows two of the preset options.
       "optionId": "service-positive-1",
       "starGroup": "4-5",
       "label": "The food is delicious",
-      "count": 12,
+      "count": 6,
       "percentage": 60
     },
     {
@@ -1565,8 +1565,8 @@ This example shows two of the preset options.
       "optionId": "service-positive-2",
       "starGroup": "4-5",
       "label": "Check-in was quick",
-      "count": 7,
-      "percentage": 35
+      "count": 4,
+      "percentage": 40
     }
   ],
   "comments": [
@@ -1606,7 +1606,7 @@ This example shows two of the preset options.
 - Overall rating is independently entered on a 1–5 scale. It is not calculated from the subcategories and has no preset options.
 - Service, Friendliness and Room are each rated on a 1–5 scale.
 - The stars given in a subcategory decide which star group applies: 1–2, 3 or 4–5. Each star group has two preset options. A customer may select zero, one or both.
-- **Percentage (D16):** `percentage = reviews that selected the option / reviews that rated that subcategory × 100`. In the example, 12 of the 20 reviews that rated Service selected the first option, so it is 60%. A customer can select both options, so percentages do not have to add up to 100.
+- **Percentage (D16, star group, CP meeting 28 Nov):** `percentage = reviews that selected the option / reviews whose rating of that subcategory is in the option's star group × 100`. Only those reviewers saw the option. In the example, 10 of the 20 reviews gave Service 4–5 stars, and 6 of those 10 selected the first option, so it is 60%. Out of all 20 it would be 30%, which would count 10 reviewers who never saw the option. A customer can select both options, so the percentages in one star group do not have to add up to 100.
 - **Rounding (D16):** averages have 1 decimal and percentages are whole numbers, both rounded half up.
 - **No data (D16):** CP sends `null` for an average or percentage it cannot calculate, not `0`. Counts are `0`.
 - Archived reviews are not counted in any figure and their comments are not returned.
