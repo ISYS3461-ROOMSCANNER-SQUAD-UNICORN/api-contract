@@ -322,13 +322,13 @@ Standard HTTP error statuses:
 
 ### 3.6 Allowed Classification Values
 
-> **CP proposal — pending PP agreement.** The two SRS files list different services, so both lists are merged so that neither team misses a requirement.
+> **CP proposal — PP agreed.** The two SRS files list different services, so both lists are merged so that neither team misses a requirement.
 
 | Field | Allowed values | Source |
 |---|---|---|
-| Provider type (`providerTypes`, `accommodationType`) | `Resort`, `Hotel`, `Motel/Hostel`, `Homestay` | PP §2.3, PP-SEARCH-S01 |
-| Bed type (`roomBedTypes`, `bedType`) | `Bunk Bed`, `Single/Twin Bed`, `Double Bed` | CP-SEARCH-S01 |
-| Services (`services`, `amenities`) | `Free WiFi`, `Private Bathroom`, `Air-conditioning`, `Facilities for Disabled Guests`, `Kitchen`, `Washing Machine`, `Pets Allowed` | CP-SEARCH-S02 + PP-ROOM-S06 |
+| Provider type (`providerTypes`, `accommodationType`) | `RESORT`, `HOTEL`, `MOTEL_HOSTEL`, `HOMESTAY` | PP §2.3, PP-SEARCH-S01 |
+| Bed type (`roomBedTypes`, `bedType`) | `BUNK_BED`, `SINGLE_TWIN_BED`, `DOUBLE_BED` | CP-SEARCH-S01 |
+| Services (`services`, `amenities`) | `FREE_WIFI`, `PRIVATE_BATHROOM`, `AIR_CONDITIONING`, `DISABLED_FACILITIES`, `KITCHEN`, `WASHING_MACHINE`, `PETS_ALLOWED` | CP-SEARCH-S02 + PP-ROOM-S06 |
 
 Values are case-sensitive exact strings in requests and responses.
 
@@ -703,6 +703,16 @@ The same path and query values as JSON (a GET request has no body):
 | checkIn | string (date) | No |
 | checkOut | string (date) | No |
 
+#### Example Request
+
+```json
+{
+  "roomId": "room-101",
+  "checkIn": "2026-12-10",
+  "checkOut": "2026-12-12"
+}
+```
+
 #### Response Fields
 
 | Field | Type |
@@ -720,26 +730,27 @@ The same path and query values as JSON (a GET request has no body):
 | branchAddress | string |
 | city | string |
 
-> **CP proposal — pending PP agreement.** `description`, `branchAddress` and `city` are added so the customer sees where the room is.
-
 #### Example Response
 
 ```json
 {
   "roomId": "room-101",
   "providerId": "provider-12",
+  "city": "Boston",
+  "branchAddress": "123 40th Street",
+  "description": "Get your trip off to a great start with a stay here, which has free Wi-Fi in all rooms",
   "roomName": "Deluxe Double",
-  "bedType": "Double Bed",
+  "bedType": "DOUBLE_BED",
   "availableQuantity": 3,
   "pricePerNight": {
-    "amount": 500000,
-    "currency": "VND"
+    "amount": 345.00,
+    "currency": "USD"
   },
   "imageUrls": [
     "https://example.com/room.jpg"
   ],
   "amenities": [
-    "Free WiFi"
+    "FREE_WIFI"
   ],
   "discountPolicyId": "discount-7"
 }
@@ -1703,7 +1714,12 @@ This example shows two of the preset options.
 
 ---
 
-### 5.10 DISCOUNT-01 — Retrieve Room Premium Discount Policy
+### 5.10 ~~DISCOUNT-01 — Retrieve Room Premium Discount Policy~~
+
+**⚠ DEPRECATED - DO NOT USE**
+
+*This endpoint is no longer required. Price quotes returned by PP already include any applicable discounts (see 5.3a). CP must not calculate prices from it.*
+
 
 **Provider:** PP  
 **Consumer:** CP  
