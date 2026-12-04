@@ -2279,7 +2279,7 @@ The following decisions are not fixed by the SRS and must be confirmed by both t
 
 ---
 
-## 13. Important Notes
+## 12. Important Notes
 
 1. The purpose of this document is to define the communication contract between Customer Portal and Provider Portal.
 2. The selected integration level is Medium.
