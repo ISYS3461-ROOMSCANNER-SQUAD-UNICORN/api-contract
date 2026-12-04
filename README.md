@@ -9,9 +9,7 @@
 **Integration Level:** Medium  
 **Backend Architecture:** Modular Monolith  
 **Primary Communication:** Authorized REST APIs  
-**Event Notification Communication:** Real-time Socket  
-**Customer Portal (CP) Team Lead:** TBD  
-**Provider Portal (PP) Team Lead:** TBD
+**Event Notification Communication:** Real-time Socket
 
 ---
 
@@ -382,7 +380,7 @@ Check-in/check-out use `YYYY-MM-DD` in the property's local calendar; these date
 | failureCause | string or null | Failure cause of the latest payout attempt, when available. |
 | createdAt | string (timestamp) | UTC booking creation timestamp. |
 | updatedAt | string (timestamp) | UTC timestamp of this booking snapshot. Not used for ordering. |
-| version | integer | Rises by one with each change to the booking or its payout status. CP keeps the highest and ignores older ones. |
+| version | integer | Starts at 1 and rises by one with each change to the booking or its payout status. CP keeps the highest and ignores older ones. |
 
 API/database mapping: `bookingStatus: PENDING_RECEPTIONIST` maps to database `booking.status = PENDING`; `CONFIRMED` and `CANCELLED` map directly. `roomId`, `totalPaid`, `discount`, and `customerCountryOfResidence` map to `room_id`, `total_paid`, `discount_amount`, and `customer_country`. `membershipTier` is read from the linked quote. `reservedQuantity` in the old create response is replaced by `roomQuantity`.
 
@@ -390,7 +388,7 @@ Location sources: `countryCode` comes from the booking ID prefix. PP looks up `c
 
 The legacy payout marker `NOT_APPLICABLE` (§6.5) is represented by `null` in BookingDetail. The payment states in §6.4 describe payment processing generally; PP booking snapshots only expose `CAPTURED` after verification.
 
-**BookingError** uses the standard `code`, `message`, `correlationId` strings (§3.5). An inventory failure after verified payment additionally returns `returnPayoutReference` (string) and `returnPayoutStatus` (string enum `PENDING`, `SUCCEEDED`, `FAILED`). A payout reference identifies one payout attempt, not proof that money has arrived. Failed payouts also include `failureCause` (string). The same request retry must return the recorded outcome and must not initiate another payout.
+**BookingError** uses the standard `code`, `message`, `correlationId` strings (§3.5). An inventory failure (`409 ROOM_NOT_AVAILABLE`) or a wrong amount or currency (`422 PAYMENT_AMOUNT_MISMATCH`) after verified payment additionally returns `returnPayoutReference` (string) and `returnPayoutStatus` (string enum `PENDING`, `SUCCEEDED`, `FAILED`). A payout reference identifies one payout attempt, not proof that money has arrived. Failed payouts also include `failureCause` (string). The same request retry must return the recorded outcome and must not initiate another payout.
 
 A return payout always goes to the PayPal account that paid. PP reads that account from PayPal when it checks the payment (BOOK-01), so CP does not send a payout email.
 
@@ -1315,7 +1313,7 @@ Only the fields that change are shown; every other `BookingDetail` field is retu
 
 All fields are present; nullable fields are explicitly `null`.
 
-**ReturnPayout** describes a payout that has no booking. This happens when the customer has paid but the room was taken before the booking was created: BOOK-01 then returns `409 ROOM_NOT_AVAILABLE` with a payout reference, and the payout's result arrives here.
+**ReturnPayout** describes a payout that has no booking. This happens when the customer has paid but no booking can be made: the room was taken first (BOOK-01 returns `409 ROOM_NOT_AVAILABLE`) or the amount or currency paid does not match the quote (`422 PAYMENT_AMOUNT_MISMATCH`). Either response carries a payout reference, and the payout's result arrives here.
 
 | Field | Type | Description |
 |---|---|---|
@@ -1325,7 +1323,7 @@ All fields are present; nullable fields are explicitly `null`.
 | amount | Money | Full amount returned. |
 | status | string (enum: `PENDING`, `SUCCEEDED`, `FAILED`) | Payout result (§6.5). |
 | failureCause | string or null | PayPal's reason, when the payout failed. |
-| version | integer | Rises by one with each status change. It continues across payout attempts for the same payment. |
+| version | integer | Starts at 1 and rises by one with each status change. It continues across payout attempts for the same payment. |
 
 #### Example Request
 
@@ -2026,7 +2024,7 @@ The following describes the payment workflow required at Medium.
 5. The receptionist approves; PP changes the booking to CONFIRMED and saves its BOOK-04 notice in the same transaction.
 6. PP sends BOOK-04 to CP. CP updates/invalidates its Redis cache and displays the actual confirmation; the customer receives the required confirmation.
 
-Only the receptionist approves a booking, and approval never charges again. Quote holds expire; pending bookings do not. If verified payment is followed by unavailable inventory, BOOK-01 returns 409 ROOM_NOT_AVAILABLE with the separate return-payout reference and actual status; a pending payout must not be displayed as completed.
+Only the receptionist approves a booking, and approval never charges again. Quote holds expire; pending bookings do not. If verified payment is followed by unavailable inventory, BOOK-01 returns 409 ROOM_NOT_AVAILABLE with the separate return-payout reference and actual status; a verified payment with the wrong amount or currency returns 422 PAYMENT_AMOUNT_MISMATCH the same way; a pending payout must not be displayed as completed.
 
 ### 6.2 Booking Cancellation
 
@@ -2093,7 +2091,7 @@ A booking that needs no payout has `returnPayoutStatus: null` (§3.7).
 
 **What changes the status:**
 
-1. A payout is created as `PENDING` when a paid booking is cancelled, or when a paid booking cannot be created (BOOK-01 `409 ROOM_NOT_AVAILABLE`). It is saved first and sent to PayPal right after, so `PENDING` covers both "not yet sent" and "sent, waiting for the result".
+1. A payout is created as `PENDING` when a paid booking is cancelled, or when a paid booking cannot be created (BOOK-01 `409 ROOM_NOT_AVAILABLE` or `422 PAYMENT_AMOUNT_MISMATCH`). It is saved first and sent to PayPal right after, so `PENDING` covers both "not yet sent" and "sent, waiting for the result".
 2. PayPal sends PP a signed message with the result. PP checks the signature, then sets `SUCCEEDED` or `FAILED`. A repeated message changes nothing.
 3. If PayPal has not answered after 10 minutes, PP asks PayPal for the result once.
 4. Every change is reported to CP with BOOK-04 (`PAYOUT_UPDATED`).
@@ -2242,7 +2240,6 @@ The tests should use the actual partner subsystem at Medium rather than relying 
 
 The following decisions are not fixed by the SRS and must be confirmed by both teams before the contract is considered final.
 
-- [ ] CP and PP team leads identified.
 - [x] Integration level selected: Medium.
 - [x] Backend architecture selected: Modular Monolith.
 - [ ] Frontend architecture choices recorded separately.
@@ -2270,19 +2267,7 @@ The following decisions are not fixed by the SRS and must be confirmed by both t
 
 ---
 
-## 11. Approval Record
-
-| Role | Reviewer | Approval Status | Date |
-|---|---|---|---|
-| Customer Portal Team Lead | TBD | Pending | TBD |
-| Provider Portal Team Lead | TBD | Pending | TBD |
-| Squad Integration Reviewer | TBD | Pending | TBD |
-
-Once both teams have reviewed the APIs and agreed on the interfaces, this document can be updated from Draft to Approved.
-
----
-
-## 12. Version History
+## 11. Version History
 
 | Version | Date | Description |
 |---|---|---|
