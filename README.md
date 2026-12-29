@@ -1,9 +1,9 @@
 # RoomScanner — Squad API Contract
 
-**Document Version:** 0.5 (changes agreed with CP)  
+**Document Version:** 1.0 (draft)  
 **Prepared Date:** 20 November 2026  
-**Last Updated:** 4 December 2026  
-**Status:** Draft — v0.5 changes agreed by PP and CP  
+**Last Updated:** 30 December 2026  
+**Status:** Draft — becomes final when both PP and CP approve it. Until then v0.5 applies  
 **GitHub Organization:** `ISYS3461-ROOMSCANNER-SQUAD-UNICORN`  
 **Repository:** `api-contract`  
 **Integration Level:** Medium  
@@ -66,7 +66,7 @@ Relevant common requirements:
 
 The squad has selected **Medium** with a **Modular Monolith backend architecture**.
 
-This document assumes that both teams intend to support the applicable Medium-level functional and integration requirements, including the underlying Simplex behaviors that Medium does not replace.
+Both teams support the applicable Medium-level functional and integration requirements, including the underlying Simplex behaviors that Medium does not replace.
 
 The frontend architecture level is not specified in this contract and must be confirmed separately.
 
@@ -1712,67 +1712,9 @@ This example shows two of the preset options.
 
 ---
 
-### 5.10 ~~DISCOUNT-01 — Retrieve Room Premium Discount Policy~~
+### 5.10 DISCOUNT-01 — Removed
 
-**⚠ DEPRECATED - DO NOT USE**
-
-*This endpoint is no longer required. Price quotes returned by PP already include any applicable discounts (see 5.3a). CP must not calculate prices from it.*
-
-
-**Provider:** PP  
-**Consumer:** CP  
-**Method:** GET  
-**Endpoint:** `/partner/v1/rooms/{roomId}/discount-policy`
-
-**Purpose:** Retrieve the Premium discount package assigned to a selected room.
-
-#### Request Fields
-
-| Field | Type | Required |
-|---|---|---|
-| roomId | string | Yes |
-| bookingAt | string (timestamp) | No |
-
-#### Response Fields
-
-| Field | Type |
-|---|---|
-| roomId | string |
-| policyId | string or null |
-| active | boolean |
-| eligibleMembership | string or null |
-| discountType | string or null |
-| discountValue | number or null |
-| validFrom | string or null |
-| validUntil | string or null |
-
-#### Example Response
-
-```json
-{
-  "roomId": "room-101",
-  "policyId": "discount-7",
-  "active": true,
-  "eligibleMembership": "PREMIUM",
-  "discountType": "PERCENT",
-  "discountValue": 10,
-  "validFrom": "2026-11-01T00:00:00Z",
-  "validUntil": null
-}
-```
-
-#### Business Rules
-
-- PP creates and manages room discount packages.
-- PP selects the policy applicable to each room.
-- An eligible Premium customer receives the applicable discount.
-- A discount remains effective until its program is cancelled, subject to the agreed policy rules.
-- CP must use the correct discount when displaying prices and initiating payment.
-- Both teams must agree on rounding, eligibility timing and treatment of existing bookings after policy changes.
-
-The example percentage is illustrative.
-
-**Related Requirements:** PP-DISCOUNT-S01/S02.
+Not part of v1.0. The price quote (BOOK-00, §5.3a) already includes any discount, and CP must not calculate prices itself.
 
 ---
 
@@ -2063,7 +2005,7 @@ At Medium, **the return of customer funds is a separate provider-to-customer san
 
 It is not a refund API operation against the original payment capture.
 
-### 6.3 Proposed Booking States
+### 6.3 Booking States
 
 | Booking Status | Description |
 |---|---|
@@ -2092,8 +2034,8 @@ A booking that needs no payout has `returnPayoutStatus: null` (§3.7).
 **What changes the status:**
 
 1. A payout is created as `PENDING` when a paid booking is cancelled, or when a paid booking cannot be created (BOOK-01 `409 ROOM_NOT_AVAILABLE` or `422 PAYMENT_AMOUNT_MISMATCH`). It is saved first and sent to PayPal right after, so `PENDING` covers both "not yet sent" and "sent, waiting for the result".
-2. PayPal sends PP a signed message with the result. PP checks the signature, then sets `SUCCEEDED` or `FAILED`. A repeated message changes nothing.
-3. If PayPal has not answered after 10 minutes, PP asks PayPal for the result once.
+2. PP's payout job runs regularly. On every run it asks PayPal for the result of each payout still waiting, until PayPal says it succeeded or failed (D05).
+3. PP then sets `SUCCEEDED` or `FAILED`. Until that, the status stays `PENDING`.
 4. Every change is reported to CP with BOOK-04 (`PAYOUT_UPDATED`).
 5. `SUCCEEDED` and `FAILED` are final for that attempt. After a failure, a receptionist can start a new attempt from the PP website; PP never retries a payout automatically, so money is never sent twice. Each attempt has its own `returnPayoutReference`; `BookingDetail` always shows the latest attempt.
 
@@ -2111,7 +2053,7 @@ Agreed security controls:
 
 - **HTTPS for all traffic:** Both portals run on public servers with real web addresses and free trusted certificates (e.g. via a front-door server such as Caddy or Nginx).
 - **Signed short-lived passes:** Service-to-service authentication using asymmetric JWTs (§3.3).
-- **Role/scope validation:** Verify `CP_SERVICE` / `PP_SERVICE` claims.
+- **Role/scope validation:** The pass's `scope` must be the sender's role, `CP_SERVICE` or `PP_SERVICE` (§3.3).
 - **Short expiry:** Passes expire in ~1 minute.
 - **Server-side request validation:** All inputs validated before processing.
 - **Restricted access to private data:** Only authorized partner endpoints are exposed.
@@ -2140,7 +2082,7 @@ Customer Portal validates:
 
 - Customer authorization.
 - Premium membership status.
-- Review eligibility.
+- Review eligibility, worked out from BOOK-05 (§5.5a). PP has no separate endpoint for it (D15).
 - Valid review content.
 - Event favorite eligibility.
 - Payment initiation results.
@@ -2238,15 +2180,15 @@ The tests should use the actual partner subsystem at Medium rather than relying 
 
 ## 10. Pending Decisions
 
-The following decisions are not fixed by the SRS and must be confirmed by both teams before the contract is considered final.
+The following decisions are not fixed by the SRS and were to be confirmed by both teams. Boxes still open need an answer before v1.0 is final.
 
 - [x] Integration level selected: Medium.
 - [x] Backend architecture selected: Modular Monolith.
 - [ ] Frontend architecture choices recorded separately.
 - [x] Two service countries confirmed: USA and Canada, prices in USD.
-- [ ] REST endpoint paths and HTTP methods approved.
-- [ ] Request and response field names approved.
-- [ ] Required versus optional JSON fields confirmed.
+- [ ] REST endpoint paths and HTTP methods approved (locked in this draft, §4; waiting for CP).
+- [ ] Request and response field names approved (locked in this draft, §4; waiting for CP).
+- [ ] Required versus optional JSON fields confirmed (locked in this draft, §4; waiting for CP).
 - [x] Authentication strategy agreed: signed short-lived service passes over HTTPS (§3.3). Credential set-up between the teams still to arrange.
 - [x] Error codes and failure responses agreed (§3.5).
 - [x] Search filters clarified: "any of" inside one filter, "all of" across filters (§5.1).
@@ -2257,12 +2199,15 @@ The following decisions are not fixed by the SRS and must be confirmed by both t
 - [x] Payment reference verification documented (§5.4).
 - [x] Separate return payout through PayPal documented (§5.6, §6.5).
 - [x] Successful payment followed by unavailable inventory: automatic return payout and 409 ROOM_NOT_AVAILABLE (§5.4).
-- [ ] Rating aggregation and percentage formulas approved.
+- [x] Rating aggregation and percentage formulas agreed with CP on 28 Nov (§5.9).
+- [x] Review eligibility (D15): no separate endpoint. CP works it out from BOOK-05 (§5.5a).
+- [ ] Pass permission agreed: `scope` is the sender's role (§3.3). CP to confirm.
+- [ ] Country of residence agreed: two-letter code (§5.4). CP to confirm.
 - [x] Discounts: percentage only, fixed when the quote is made (§5.3a); DISCOUNT-01 no longer used.
 - [x] Socket destinations and delivery rules agreed with CP (§5.12, §5.13).
 - [ ] PMS integration ownership and external contract agreed.
-- [ ] CP team has reviewed the contract.
-- [x] PP team has reviewed the contract (v0.4).
+- [ ] CP team has reviewed v1.0.
+- [ ] PP team has reviewed v1.0.
 - [ ] Final agreed version committed to GitHub.
 
 ---
@@ -2276,6 +2221,7 @@ The following decisions are not fixed by the SRS and must be confirmed by both t
 | 0.3 | 23 Nov 2026 | Customer Portal proposals added |
 | 0.4 | 2 Dec 2026 | PP decisions applied: USA and Canada with USD amounts; codes for every fixed list; one search result per branch; price quote with a 15-minute hold (BOOK-00) and one shared booking format; REVIEW-01, MEMBER-01 and DISCOUNT-01 no longer used; cancelling rules, notice retries and return payout states; signed service passes, HTTPS and the fixed error list; event suggestions over STOMP. Still open: the rating percentage rule (D16) and the event top-two flow, to confirm with CP. |
 | 0.5 | 4 Dec 2026 | Changes agreed by PP and CP on 4 Dec: EVENT-01 sent as a STOMP message on CP's connection, with a `requestId` created by CP and reused on resend; EVENT-02 replied only to CP on `/user/queue/event.recommendations`; PP closes the connection after one hour; `payoutEmail` removed from BOOK-01 and the shared booking format, return payouts go to the PayPal account that paid; quote ID in the PayPal order's `custom_id`; BOOK-01 resent with the same `requestId` after a timeout; `version` in BOOK-04 (and in `returnPayout`) replaces `updatedAt` for ordering; notices retried with no limit; ratings removed from SEARCH-01 (`ProviderSummary` split, `EventProviderSummary` keeps them for EVENT-02); room name added to the search fields; DISCOUNT-01's leftover overview row removed. |
+| 1.0 (draft) | 30 Dec 2026 | **Locked:** the fields, types and required/optional rules of every endpoint. **Pass:** RS256, and `scope` is the sender's role (`CP_SERVICE` or `PP_SERVICE`). **Errors:** new codes `FORBIDDEN`, `NOT_FOUND`, `PAYMENT_SERVICE_UNAVAILABLE` and `SERVICE_UNAVAILABLE`. **SEARCH-03:** required fields, an error example and rules added. **BOOK-00:** optional `quoteId` to check a quote again before paying; check-in dates in the past refused. **BOOK-01:** the customer must pay with a PayPal account; `503` when PayPal can't be reached, and CP sends the same request again; country of residence is a two-letter code. **BOOK-05:** `limit` is 1–50. **Payouts:** PP asks PayPal for the result on every run of its payout job instead of waiting for a message from PayPal. **Review eligibility (D15):** no separate endpoint. **DISCOUNT-01:** its old text removed. |
 
 ---
 
@@ -2288,7 +2234,7 @@ The following decisions are not fixed by the SRS and must be confirmed by both t
 5. Medium regional event recommendations require real-time Socket messages.
 6. Kafka request/response integration and escrow payment are not included as selected Medium implementations.
 7. Authentication, registration and other internal APIs remain the responsibility of each subsystem unless needed for partner integration.
-8. The endpoint paths, JSON field names, status enums and examples in this document are proposed designs and require agreement from both teams.
+8. Once both teams approve v1.0, its paths, fields, types and codes change only through a new version that both teams approve.
 9. The shared PMS requires a separate cross-squad integration agreement.
 10. Both teams must follow the approved version of the API Contract during implementation.
 
