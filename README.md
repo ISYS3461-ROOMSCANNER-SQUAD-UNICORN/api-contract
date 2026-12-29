@@ -17,7 +17,10 @@
 
 | Change | What CP does | What PP does |
 |---|---|---|
-| The pass's `scope` is the sender's role (§3.3) | Send `CP_SERVICE`, expect `PP_SERVICE` | Send `PP_SERVICE`, expect `CP_SERVICE` |
+| The pass has a `scope` for each group of calls (§3.3) | Send and check the scopes in the table | Send and check the scopes in the table |
+| The pass has `kid`, `iat` and `jti`, and lasts 5 minutes at most (§3.3) | Send them, and accept two of PP's public keys | Send them, and accept two of CP's public keys |
+| 401 and 403 have separate meanings (§3.5) | Use `UNAUTHORIZED` and `FORBIDDEN` | Use `UNAUTHORIZED` and `FORBIDDEN` |
+| The planned hourly close looks different from a refused pass (§5.13) | Reconnect at once, or slow down and alert | Close with code `4000`, or send an `ERROR` frame first |
 | City names come from one list (§3.6) | Offer only these cities | Keep the list up to date |
 | Country of residence is a two-letter code (§5.4) | Send the code, not the name | Accept the code |
 | Phone format and length limits (§5.4) | Check them before the customer pays | Refuse wrong values with 400 |
@@ -245,24 +248,42 @@ Authorization: Bearer <service-token>
 ```
 
 - **Signing:** Each system signs its pass with its own RSA private key (`RS256`); the receiving system verifies it with the sender's matching public key. No shared secret is exchanged.
+- **Header:** `alg` is `RS256`. `kid` (string) names the key that signed the pass, for example `cp-prod-1`.
 - **Claims:** Every pass states:
   - `iss` (string): who sent it (`CP_SERVICE` or `PP_SERVICE`)
   - `aud` (string): who it is for (`PP_SERVICE` or `CP_SERVICE`)
-  - `scope` (string): the sender's role, exactly `CP_SERVICE` or `PP_SERVICE`, the same value as `iss`. There are no separate scopes per action, such as `booking:read`
-  - `exp` (integer): when it expires, 1 minute after signing
+  - `scope` (string): what the pass allows, from the table below. Several scopes are separated by a space
+  - `iat` (integer): when it was signed
+  - `exp` (integer): when it expires, normally 1 minute after `iat` and never more than 5 minutes
+  - `jti` (string): a unique ID, only for finding a call in the logs. The receiver does not check for repeats
 - **New pass per request:** The sender signs a new pass for every request, including retries.
-- **Clock difference:** PP accepts a pass up to 30 seconds after `exp`, in case the two servers' clocks differ slightly.
-- **Refused:** A missing, expired or invalid pass returns `401 UNAUTHORIZED`. A valid pass with another `scope` returns `403 FORBIDDEN`.
-- **Live connection:** The real-time WebSocket/STOMP connection (`EVENT-01`, `EVENT-02`) uses the same signed pass. PP checks it when CP connects and closes the connection after one hour; CP then reconnects with a new pass.
+- **Clock difference:** The receiver allows 30 seconds of difference between the two servers' clocks.
+- **Live connection:** The real-time WebSocket/STOMP connection (`EVENT-01`, `EVENT-02`) uses the same signed pass (§5.13).
 
-Roles:
+**Scopes:**
 
-| Role | Description |
+| Scope | Sent by | Calls |
+|---|---|---|
+| `search:read` | CP | SEARCH-01, SEARCH-02, SEARCH-03 |
+| `booking:read` | CP | BOOK-02, BOOK-05 |
+| `booking:write` | CP | BOOK-00, BOOK-01, BOOK-03 |
+| `event:recommend` | CP | The live connection: EVENT-01 and EVENT-02 |
+| `booking:webhook` | PP | BOOK-04 |
+| `rating:read` | PP | RATING-01, RATING-02 |
+
+**When a pass is refused:**
+
+| Answer | When |
 |---|---|
-| `CP_SERVICE` | Authorized Customer Portal backend |
-| `PP_SERVICE` | Authorized Provider Portal backend |
+| `401 UNAUTHORIZED` | The pass is missing, unreadable or expired, lasts more than 5 minutes, has a wrong signature, an unknown `kid`, or a wrong `iss` or `aud` |
+| `403 FORBIDDEN` | The pass is good, but does not have the scope for this call |
 
-Each backend must verify the token signature, expiry, issuer, audience and scope before processing partner requests.
+**Changing a key:**
+
+1. Each environment (local/dev and production) has its own key pair. Never use one key in both.
+2. Each side can hold two public keys from the other: the current one and the previous one. `kid` says which to use.
+3. The owner sends the new public key and its `kid`. The other side adds it and confirms the fingerprint.
+4. The owner starts signing with the new key. Both keys work for 15 to 30 minutes, then the old one is removed.
 
 A customer ID in the request body is not sufficient proof of authentication or authorization.
 
@@ -359,7 +380,7 @@ Standard HTTP error statuses:
 
 Values are case-sensitive exact strings in requests and responses.
 
-**Cities** (`city` in SEARCH-01 and EVENT-01) must be one of these names. Upper and lower case do not matter. Any other name gives an empty result, not an error.
+**Cities** (`city` in SEARCH-01 and EVENT-01) must be one of these names. Upper and lower case do not matter. CP and PP match cities by `country` and name, never by an ID. Each side keeps its own copy of this list, with exactly this spelling. Any other name gives an empty result, not an error.
 
 | Country | Cities |
 |---|---|
@@ -431,7 +452,7 @@ To fill in before v1.0 is approved:
 |---|---|---|
 | Contact and approver | to fill in | to fill in |
 | Test address, up to and including `/partner/v1` | to fill in | to fill in |
-| Public key (RSA 2048, PEM, `BEGIN PUBLIC KEY`) | to exchange | to exchange |
+| Public key (RSA 2048, PEM, `BEGIN PUBLIC KEY`) and its `kid`, for dev and for production | to exchange | to exchange |
 | Test data | 1 Standard and 1 Premium customer | 1 US room and 1 Canada room, at a hotel with PayPal set up |
 
 - Exchange public keys and addresses in a private message. Read the key fingerprints to each other to check them.
@@ -480,7 +501,7 @@ An additional cross-squad PMS agreement is required for cross-ecosystem services
 **Method:** POST  
 **Endpoint:** `/partner/v1/providers/search`  
 **Protocol:** HTTPS REST  
-**Authentication:** CP_SERVICE  
+**Authentication:** CP_SERVICE, scope `search:read`  
 **Fields:** Locked in v1.0
 
 **Purpose:**
@@ -621,7 +642,7 @@ Provider Portal performs authoritative multi-field Full-Text Search (FTS).
 **Answered by:** PP  
 **Method:** GET  
 **Endpoint:** `/partner/v1/branches/{branchId}/rooms`  
-**Authentication:** CP_SERVICE  
+**Authentication:** CP_SERVICE, scope `search:read`  
 **Fields:** Locked in v1.0
 
 **Purpose:** Retrieve the room listings of the branch the customer picked from the SEARCH-01 results (D08).
@@ -740,7 +761,7 @@ The same path and query values as JSON (a GET request has no body):
 **Answered by:** PP  
 **Method:** GET  
 **Endpoint:** `/partner/v1/rooms/{roomId}`  
-**Authentication:** CP_SERVICE  
+**Authentication:** CP_SERVICE, scope `search:read`  
 **Fields:** Locked in v1.0
 
 **Purpose:** Retrieve detailed information about a selected room.
@@ -844,7 +865,7 @@ The same path and query values as JSON (a GET request has no body):
 **Answered by:** PP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/bookings/quote`<br>
-**Authentication:** CP_SERVICE<br>
+**Authentication:** CP_SERVICE, scope `booking:write`<br>
 **Fields:** Locked in v1.0
 
 **Purpose:** PP calculates and locks the price and percentage discount, and holds the requested rooms for 15 minutes before payment. CP pays the returned total; it does not calculate prices using DISCOUNT-01.
@@ -950,7 +971,7 @@ No payout is initiated by this pre-payment quote failure. For verified payment f
 **Answered by:** PP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/bookings`<br>
-**Authentication:** CP_SERVICE<br>
+**Authentication:** CP_SERVICE, scope `booking:write`<br>
 **Fields:** Locked in v1.0
 
 **Purpose:** Create the authoritative reservation after successful PayPal sandbox payment, consuming the quote and reserving inventory for receptionist approval.
@@ -1097,7 +1118,7 @@ All errors use BookingError (§3.7).
 **Answered by:** PP<br>
 **Method:** GET<br>
 **Endpoint:** `/partner/v1/bookings/{bookingId}`<br>
-**Authentication:** CP_SERVICE<br>
+**Authentication:** CP_SERVICE, scope `booking:read`<br>
 **Fields:** Locked in v1.0
 
 **Purpose:** Retrieve the authoritative booking and actual payout outcome for the authorized customer.
@@ -1192,7 +1213,7 @@ The response is `BookingDetail` (§3.7). Reservation and payout states are indep
 **Answered by:** PP<br>
 **Method:** GET<br>
 **Endpoint:** `/partner/v1/customers/{customerId}/bookings`<br>
-**Authentication:** CP_SERVICE<br>
+**Authentication:** CP_SERVICE, scope `booking:read`<br>
 **Fields:** Locked in v1.0
 
 **Purpose:** Supply PP-owned booking data for CP to display Pending & Active, Not Reviewed and Past groups (CP-BOOK-S02).
@@ -1307,7 +1328,7 @@ Accept: application/json
 **Answered by:** PP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/bookings/{bookingId}/cancellation-requests`<br>
-**Authentication:** CP_SERVICE<br>
+**Authentication:** CP_SERVICE, scope `booking:write`<br>
 **Fields:** Locked in v1.0
 
 **Purpose:** Let an authorized customer cancel a booking through Customer Portal. PP cancels the reservation, releases the rooms and starts a separate payout that returns the full amount to the customer.
@@ -1406,7 +1427,7 @@ Only the fields that change are shown; every other `BookingDetail` field is retu
 **Answered by:** CP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/booking-outcomes`<br>
-**Authentication:** PP_SERVICE<br>
+**Authentication:** PP_SERVICE, scope `booking:webhook`<br>
 **Fields:** Locked in v1.0
 
 **Purpose:** Tell CP when a booking is approved or cancelled, and what happened to a return payout. CP also uses it to update or clear its booking cache. The booking is sent as `BookingDetail` (§3.7).
@@ -1546,6 +1567,7 @@ A notice can arrive before the BOOK-01 or BOOK-03 answer. CP saves it and answer
 
 - **Save first, then send right away.** PP saves each notice together with the change it reports, then sends it immediately, because CP keeps its booking cache up to date from these notices. Either both are saved or neither is.
 - **Retries.** If CP does not answer with `200`, or does not answer in time, PP sends the same notice again after 10 s, 30 s, 1 min, 2 min, 5 min, then every 10 min, with no limit, until CP accepts it. Every retry reuses the saved `eventId` and the unchanged payload. A timeout counts as not delivered. A notice can be late but is never dropped.
+- **Pass refused.** If CP answers `401` or `403`, PP alerts its team at the first failure. It keeps the notice and sends it again on the same steps, at most once every 10 minutes, each time with a new pass.
 - **Order.** Notices can arrive twice or out of order. CP orders them by `version`, not `updatedAt`: it keeps the highest `booking.version` per booking and ignores older ones. For a payout with no booking, CP keeps the highest `returnPayout.version` per `paymentReference`.
 - CP acknowledges after safely accepting the notice, de-duplicates eventId, and refreshes or invalidates the relevant Redis cache. Repeat delivery returns accepted true without repeating customer notifications.
 - CP displays the actual reservation/payout outcomes, including real-time cancellation notification. A cancelled booking can have a pending, succeeded or failed payout. Include failureCause when the payout provider supplies it, and preserve the original payment and payout references.
@@ -1572,7 +1594,7 @@ A notice can arrive before the BOOK-01 or BOOK-03 answer. CP saves it and answer
 **Answered by:** CP  
 **Method:** GET  
 **Endpoint:** `/partner/v1/providers/{providerId}/ratings`  
-**Authentication:** PP_SERVICE  
+**Authentication:** PP_SERVICE, scope `rating:read`  
 **Fields:** Locked in v1.0
 
 **Purpose:**
@@ -1757,7 +1779,7 @@ This example shows two of the preset options.
 **Answered by:** CP  
 **Method:** POST  
 **Endpoint:** `/partner/v1/rating-summaries/batch`  
-**Authentication:** PP_SERVICE  
+**Authentication:** PP_SERVICE, scope `rating:read`  
 **Fields:** Locked in v1.0
 
 **Purpose:** EVENT-02 needs ratings to pick the top two (PP-EVENT-S02). CP owns the ratings and PP must not recalculate them (PP-RATING-S01), so PP asks for many providers in one request (D13).
@@ -1852,7 +1874,7 @@ Not part of v1.0. The price quote (BOOK-00, §5.3a) already includes any discoun
 **Method:** STOMP `SEND`  
 **Destination:** `/app/events.recommendation-requests`  
 **Protocol:** STOMP over WebSocket, on CP's existing EVENT-02 connection (§5.13)  
-**Authentication:** CP_SERVICE  
+**Authentication:** CP_SERVICE, scope `event:recommend`  
 **Fields:** Locked in v1.0
 
 **Purpose:**
@@ -1939,7 +1961,7 @@ If the message is not valid, for example the city is missing, PP sends a STOMP `
 **Protocol:** Real-time Socket: STOMP over WebSocket (Spring WebSocket on PP)  
 **Connection address:** `wss://{provider-backend-host}/partner/v1/live`  
 **Destination (CP subscribes):** `/user/queue/event.recommendations`  
-**Authentication:** CP_SERVICE  
+**Authentication:** CP_SERVICE, scope `event:recommend`  
 **Fields:** Locked in v1.0
 
 **Purpose:**
@@ -1953,11 +1975,12 @@ Customer Portal then displays a real-time in-app notification to the eligible cu
 | Step | Rule |
 |---|---|
 | Who runs it | PP runs the socket server. CP's backend connects as the client and passes notifications on to the customer's browser. Browsers never connect to this address. |
-| Signing in | CP sends its signed pass (§3.3) in the STOMP `CONNECT` frame, in the header `Authorization: Bearer <CP-service-token>`. PP checks the pass before it accepts the connection and refuses an invalid or expired one. Only `CP_SERVICE` may subscribe. |
-| Pass expiry | PP checks the pass when CP connects. PP closes the connection one hour after it opened; CP then reconnects with a new pass. Every new connection needs a new pass. |
+| Signing in | CP sends its signed pass (§3.3) in the STOMP `CONNECT` frame, in the header `Authorization: Bearer <CP-service-token>`. PP checks the pass before it accepts the connection and refuses an invalid or expired one. The pass needs the scope `event:recommend`. |
+| Planned close | PP checks the pass when CP connects. One hour later PP closes the connection with WebSocket close code `4000` and reason `PLANNED_ROTATION`, with no `ERROR` frame before it. Nothing is wrong: CP reconnects at once with a new pass. |
+| Refused pass | PP sends a STOMP `ERROR` frame with code `UNAUTHORIZED` or `FORBIDDEN` (example below), then closes the connection. CP alerts its team and tries again more slowly. The close code after an `ERROR` frame does not matter. |
 | Subscribing | After PP replies `CONNECTED`, CP sends a STOMP `SUBSCRIBE` frame for `/user/queue/event.recommendations`. CP then sends EVENT-01 requests on the same connection. |
 | Noticing a lost connection | Both sides send a STOMP heartbeat every 10 seconds. |
-| Reconnecting | CP reconnects after 1 s, 2 s, 4 s and so on, up to 30 s between tries, until it succeeds. It uses a new pass each time, then subscribes again. |
+| Reconnecting after a lost connection | CP reconnects after 1 s, 2 s, 4 s and so on, up to 30 s between tries, until it succeeds. It uses a new pass each time, then subscribes again. |
 | Missed messages | PP does not store EVENT-02 messages or send them again. After reconnecting, CP sends EVENT-01 again, with the same `requestId`, for each request that got no reply, except one PP refused as not valid. |
 | Confirming delivery | CP does not send an acknowledgement. |
 
@@ -2050,6 +2073,16 @@ An event message has no stay dates or room filters. So `startingPricePerNight` i
 ```
 
 #### Example Error
+
+If the pass is not accepted, PP sends this body in the `ERROR` frame. With a good pass that lacks the scope, `code` is `FORBIDDEN`.
+
+```json
+{
+  "code": "UNAUTHORIZED",
+  "message": "A valid CP service token is required",
+  "correlationId": "req-2007"
+}
+```
 
 If CP subscribes to any other destination, PP sends a STOMP `ERROR` frame with this JSON body and closes the connection.
 
@@ -2182,9 +2215,9 @@ The receiving subsystem must reject unauthorized or untrusted requests.
 
 Agreed security controls:
 
-- **HTTPS for all traffic:** Both portals run on public servers with real web addresses and free trusted certificates (e.g. via a front-door server such as Caddy or Nginx).
+- **HTTPS for all traffic:** Both portals run on public servers with real web addresses and free trusted certificates (via a front-door server: Caddy on PP's own server, or the host's router, such as Render's).
 - **Signed short-lived passes:** Service-to-service authentication using asymmetric JWTs (§3.3).
-- **Role/scope validation:** The pass's `scope` must be the sender's role, `CP_SERVICE` or `PP_SERVICE` (§3.3).
+- **Role/scope validation:** The pass must have the scope for the call (§3.3).
 - **Short expiry:** Passes expire in ~1 minute.
 - **Server-side request validation:** All inputs validated before processing.
 - **Restricted access to private data:** Only authorized partner endpoints are exposed.
@@ -2332,10 +2365,12 @@ The following decisions are not fixed by the SRS and were to be confirmed by bot
 - [x] Successful payment followed by unavailable inventory: automatic return payout and 409 ROOM_NOT_AVAILABLE (§5.4).
 - [x] Rating aggregation and percentage formulas agreed with CP on 28 Nov (§5.9).
 - [x] Review eligibility (D15): no separate endpoint. CP works it out from BOOK-05 (§5.5a).
-- [ ] Pass permission agreed: `scope` is the sender's role (§3.3). CP to confirm.
+- [x] Pass rules agreed with CP: RS256, `kid`, `iat`, `jti`, 1 to 5 minutes, 30 s clock difference, key changes, 401 and 403 (§3.3).
+- [ ] Exact scope names (§3.3) and the planned close code and reason (§5.13). Proposed here. CP to confirm.
+- [x] BOOK-04 after 401 or 403: keep the notice, alert, and slow down to one try every 10 minutes (§5.7). CP agreed.
 - [ ] Country of residence agreed: two-letter code (§5.4). CP to confirm.
 - [ ] Waiting and retry times for BOOK-01 and EVENT-01 (30 s, then the same steps as BOOK-04). Both to confirm.
-- [ ] City list final (§3.6). PP to confirm.
+- [x] City list agreed with CP (§3.6).
 - [ ] Money taken but BOOK-01 refuses the payment without a payout (§5.4): who returns it. Suggested: CP checks everything and requires a PayPal login before it takes the money; if it still happens, the hotel returns it by hand. Both to confirm.
 - [ ] Set-up table filled in (§3.8). Both.
 - [x] Discounts: percentage only, fixed when the quote is made (§5.3a); DISCOUNT-01 no longer used.
@@ -2356,7 +2391,7 @@ The following decisions are not fixed by the SRS and were to be confirmed by bot
 | 0.3 | 23 Nov 2026 | Customer Portal proposals added |
 | 0.4 | 2 Dec 2026 | PP decisions applied: USA and Canada with USD amounts; codes for every fixed list; one search result per branch; price quote with a 15-minute hold (BOOK-00) and one shared booking format; REVIEW-01, MEMBER-01 and DISCOUNT-01 no longer used; cancelling rules, notice retries and return payout states; signed service passes, HTTPS and the fixed error list; event suggestions over STOMP. Still open: the rating percentage rule (D16) and the event top-two flow, to confirm with CP. |
 | 0.5 | 4 Dec 2026 | Changes agreed by PP and CP on 4 Dec: EVENT-01 sent as a STOMP message on CP's connection, with a `requestId` created by CP and reused on resend; EVENT-02 replied only to CP on `/user/queue/event.recommendations`; PP closes the connection after one hour; `payoutEmail` removed from BOOK-01 and the shared booking format, return payouts go to the PayPal account that paid; quote ID in the PayPal order's `custom_id`; BOOK-01 resent with the same `requestId` after a timeout; `version` in BOOK-04 (and in `returnPayout`) replaces `updatedAt` for ordering; notices retried with no limit; ratings removed from SEARCH-01 (`ProviderSummary` split, `EventProviderSummary` keeps them for EVENT-02); room name added to the search fields; DISCOUNT-01's leftover overview row removed. |
-| 1.0 (draft) | 30 Dec 2026 | **Locked:** the fields, types and required/optional rules of every endpoint. **Pass:** RS256, and `scope` is the sender's role (`CP_SERVICE` or `PP_SERVICE`). **Errors:** new codes `FORBIDDEN`, `NOT_FOUND`, `PAYMENT_SERVICE_UNAVAILABLE` and `SERVICE_UNAVAILABLE`. **SEARCH-03:** required fields, an error example and rules added. **BOOK-00:** optional `quoteId` to check a quote again before paying; check-in dates in the past refused. **BOOK-01:** the customer must pay with a PayPal account; `503` when PayPal can't be reached, and CP sends the same request again; country of residence is a two-letter code. **BOOK-05:** `limit` is 1–50. **Payouts:** PP asks PayPal for the result on every run of its payout job instead of waiting for a message from PayPal. **Review eligibility (D15):** no separate endpoint. **DISCOUNT-01:** its old text removed. **Also:** city list, set-up table, what CP does after each BOOK-01 answer, which change sends which notice, and examples that follow one booking. The full list is at the top of this document. |
+| 1.0 (draft) | 30 Dec 2026 | **Locked:** the fields, types and required/optional rules of every endpoint. **Pass:** RS256 with `kid`, `iat` and `jti`, 5 minutes at most, a `scope` for each group of calls, and rules for changing keys. **Errors:** new codes `FORBIDDEN`, `NOT_FOUND`, `PAYMENT_SERVICE_UNAVAILABLE` and `SERVICE_UNAVAILABLE`. **SEARCH-03:** required fields, an error example and rules added. **BOOK-00:** optional `quoteId` to check a quote again before paying; check-in dates in the past refused. **BOOK-01:** the customer must pay with a PayPal account; `503` when PayPal can't be reached, and CP sends the same request again; country of residence is a two-letter code. **BOOK-05:** `limit` is 1–50. **Payouts:** PP asks PayPal for the result on every run of its payout job instead of waiting for a message from PayPal. **Review eligibility (D15):** no separate endpoint. **DISCOUNT-01:** its old text removed. **Also:** city list, set-up table, what CP does after each BOOK-01 answer, which change sends which notice, and examples that follow one booking. The full list is at the top of this document. |
 
 ---
 
