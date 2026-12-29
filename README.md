@@ -13,6 +13,22 @@
 
 ---
 
+## CP: Please Confirm These
+
+PP chose these values so that both teams can keep building. If one doesn't work for you, comment on its number in the pull request.
+
+| # | What we assumed | Section |
+|---|---|---|
+| 1 | Scope names: `search:read`, `booking:read`, `booking:write`, `event:recommend`, `booking:webhook`, `rating:read` | §3.3 |
+| 2 | The planned hourly close uses code `4000` and reason `PLANNED_ROTATION` | §5.13 |
+| 3 | Country of residence is a two-letter code, such as `US` | §5.4 |
+| 4 | CP waits 30 s for an answer, then retries: BOOK-01 at the times in §5.4, EVENT-01 with the same `requestId` | §5.4, §5.12 |
+| 5 | CP checks everything and asks for a PayPal login before it takes the money. If PP still refuses the payment and starts no payout, the hotel returns the money by hand | §5.4 |
+
+Both teams also need to fill in the set-up table (§3.8).
+
+---
+
 ## What Changed Since v0.5
 
 | Change | What CP does | What PP does |
@@ -2369,7 +2385,7 @@ The following decisions are not fixed by the SRS and were to be confirmed by bot
 - [ ] Exact scope names (§3.3) and the planned close code and reason (§5.13). Proposed here. CP to confirm.
 - [x] BOOK-04 after 401 or 403: keep the notice, alert, and slow down to one try every 10 minutes (§5.7). CP agreed.
 - [ ] Country of residence agreed: two-letter code (§5.4). CP to confirm.
-- [ ] Waiting and retry times for BOOK-01 and EVENT-01 (30 s, then the same steps as BOOK-04). Both to confirm.
+- [ ] Waiting and retry times for BOOK-01 and EVENT-01 (§5.4, §5.12). Both to confirm.
 - [x] City list agreed with CP (§3.6).
 - [ ] Money taken but BOOK-01 refuses the payment without a payout (§5.4): who returns it. Suggested: CP checks everything and requires a PayPal login before it takes the money; if it still happens, the hotel returns it by hand. Both to confirm.
 - [ ] Set-up table filled in (§3.8). Both.
