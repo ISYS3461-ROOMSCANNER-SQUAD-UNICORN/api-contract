@@ -209,7 +209,11 @@ Example monetary value:
 }
 ```
 
-Booking amounts use USD dollars; PP owns quote calculation and rounding. See §3.7 for the S4 Money and date conventions. Other slices must align their examples with these conventions.
+All amounts are in USD. PP owns quote calculation and rounding. See §3.7 for the Money and date rules.
+
+**Fields in responses and messages:** every field listed in §5 is always present. It can be `null` only when its type says `or null`. Fields marked as optional in §3.5 and §3.7 are the only ones that may be missing. The receiver ignores fields it does not know.
+
+**IDs** are plain text. The receiver must not rely on their format.
 
 ### 3.3 Authentication and Authorization
 
@@ -221,12 +225,15 @@ Each system proves its identity using a **signed, short-lived pass** (JWT) sent 
 Authorization: Bearer <service-token>
 ```
 
-- **Signing:** Each system signs its pass with its own private key; the receiving system verifies it with the sender's matching public key. No shared secret is exchanged.
+- **Signing:** Each system signs its pass with its own RSA private key (`RS256`); the receiving system verifies it with the sender's matching public key. No shared secret is exchanged.
 - **Claims:** Every pass states:
   - `iss` (string): who sent it (`CP_SERVICE` or `PP_SERVICE`)
   - `aud` (string): who it is for (`PP_SERVICE` or `CP_SERVICE`)
-  - `scope` (string): what it allows (role/permissions)
-  - `exp` (integer): when it expires (short-lived, ~1 minute)
+  - `scope` (string): the sender's role, exactly `CP_SERVICE` or `PP_SERVICE`, the same value as `iss`. There are no separate scopes per action, such as `booking:read`
+  - `exp` (integer): when it expires, 1 minute after signing
+- **New pass per request:** The sender signs a new pass for every request, including retries.
+- **Clock difference:** PP accepts a pass up to 30 seconds after `exp`, in case the two servers' clocks differ slightly.
+- **Refused:** A missing, expired or invalid pass returns `401 UNAUTHORIZED`. A valid pass with another `scope` returns `403 FORBIDDEN`.
 - **Live connection:** The real-time WebSocket/STOMP connection (`EVENT-01`, `EVENT-02`) uses the same signed pass. PP checks it when CP connects and closes the connection after one hour; CP then reconnects with a new pass.
 
 Roles:
@@ -236,7 +243,7 @@ Roles:
 | `CP_SERVICE` | Authorized Customer Portal backend |
 | `PP_SERVICE` | Authorized Provider Portal backend |
 
-Each backend must verify the token signature, expiry, issuer, audience, and permissions before processing partner requests.
+Each backend must verify the token signature, expiry, issuer, audience and scope before processing partner requests.
 
 A customer ID in the request body is not sufficient proof of authentication or authorization.
 
@@ -253,8 +260,6 @@ Typical HTTP statuses:
 | 202 | Request accepted for asynchronous processing |
 | 204 | Successful request without a response body |
 
-These status conventions are proposed.
-
 ### 3.5 Standard Error Responses
 
 Standard error schema:
@@ -264,7 +269,7 @@ Standard error schema:
 | code | string | Machine-readable error code from the fixed list below |
 | message | string | Human-readable description |
 | correlationId | string | Identifier for tracing the request |
-| details | array of ValidationError (optional) | Field-level validation errors, present when `code` is `VALIDATION_FAILED` |
+| details | array of ValidationError (optional) | Field-level validation errors. Sent only when `code` is `VALIDATION_FAILED`; BOOK endpoints may leave it out |
 
 `ValidationError` item fields:
 
@@ -297,14 +302,18 @@ Agreed error codes:
 | `ROOM_NOT_AVAILABLE` | 409 | Not enough free rooms for those dates |
 | `QUANTITY_EXCEEDS_GUESTS` | 422 | More rooms requested than adults + children |
 | `QUOTE_EXPIRED` | 422 | The price quote is older than 15 minutes |
-| `QUOTE_MISMATCH` | 422 | Booking details supplied again do not match the saved quote |
+| `QUOTE_MISMATCH` | 422 | The quote does not exist, or the details sent do not match it |
 | `PAYMENT_NOT_VERIFIED` | 422 | PP cannot confirm the payment with PayPal, or the payment was made for another quote |
 | `PAYMENT_AMOUNT_MISMATCH` | 422 | Amount paid does not match the quote |
 | `PAYMENT_ALREADY_USED` | 409 | That payment is already attached to a booking |
 | `BOOKING_NOT_CANCELLABLE` | 422 | Too late to cancel, or already cancelled |
 | `DUPLICATE_REQUEST_CONFLICT` | 409 | Same `requestId` sent with different details |
 | `BOOKING_NOT_FOUND` | 404 | No such booking for this customer |
+| `NOT_FOUND` | 404 | No such branch (SEARCH-02) or room (SEARCH-03) |
 | `UNAUTHORIZED` | 401 | Missing or invalid pass or access token |
+| `FORBIDDEN` | 403 | The pass is valid but does not allow this request |
+| `PAYMENT_SERVICE_UNAVAILABLE` | 503 | PP could not check the payment with PayPal right now. Nothing was saved; send the same request again (BOOK-01) |
+| `SERVICE_UNAVAILABLE` | 503 | The service cannot answer right now. Try again later |
 
 Standard HTTP error statuses:
 
@@ -335,7 +344,7 @@ Values are case-sensitive exact strings in requests and responses.
 
 ### 3.7 Shared Booking Types
 
-The S4 wire contract uses the following types for BOOK-00/01/02/04/05.
+The BOOK endpoints use the following types.
 
 **Money** has `amount` (JSON number, USD dollars with two decimal places in examples) and `currency` (string, constant `USD`). PP calculates using integer cents, then serializes dollars. For quotes, `subtotal = nightlyPrice × nights × roomQuantity`; the percentage discount is rounded once to the nearest cent, half up, and `total = subtotal - discount`. CP pays the returned total without recalculating or rounding it. Percentage discounts and their monetary amounts are fixed when the quote is created; later policy or membership changes do not change that quote.
 
@@ -368,8 +377,8 @@ Check-in/check-out use `YYYY-MM-DD` in the property's local calendar; these date
 | discount | Money | Discount amount locked at quote creation. |
 | discountPolicyId | string or null | Applied discount package, if any. |
 | customerEmail | string | Guest contact email. |
-| customerPhone | string | Guest contact phone with international dialing code. |
-| customerCountryOfResidence | string | Customer residence supplied by CP. |
+| customerPhone | string | Guest contact phone: `+`, then the country code and number, e.g. `+12125550123`. |
+| customerCountryOfResidence | string | Customer's country of residence: two-letter ISO 3166-1 code, e.g. `US`. |
 | paymentReference | string | Verified PayPal capture reference. |
 | payerOrderId | string | CP payment order reference. |
 | bookingStatus | string (enum: `PENDING_RECEPTIONIST`, `CONFIRMED`, `CANCELLED`) | Reservation state; separate from payout state. |
@@ -388,7 +397,7 @@ Location sources: `countryCode` comes from the booking ID prefix. PP looks up `c
 
 The legacy payout marker `NOT_APPLICABLE` (§6.5) is represented by `null` in BookingDetail. The payment states in §6.4 describe payment processing generally; PP booking snapshots only expose `CAPTURED` after verification.
 
-**BookingError** uses the standard `code`, `message`, `correlationId` strings (§3.5). An inventory failure (`409 ROOM_NOT_AVAILABLE`) or a wrong amount or currency (`422 PAYMENT_AMOUNT_MISMATCH`) after verified payment additionally returns `returnPayoutReference` (string) and `returnPayoutStatus` (string enum `PENDING`, `SUCCEEDED`, `FAILED`). A payout reference identifies one payout attempt, not proof that money has arrived. Failed payouts also include `failureCause` (string). The same request retry must return the recorded outcome and must not initiate another payout.
+**BookingError** uses the standard `code`, `message`, `correlationId` strings (§3.5). An inventory failure (`409 ROOM_NOT_AVAILABLE`) or a wrong amount or currency (`422 PAYMENT_AMOUNT_MISMATCH`) after verified payment additionally returns two optional fields: `returnPayoutReference` (string) and `returnPayoutStatus` (string enum `PENDING`, `SUCCEEDED`, `FAILED`). A payout reference identifies one payout attempt, not proof that money has arrived. Failed payouts also include the optional `failureCause` (string). The same request retry must return the recorded outcome and must not initiate another payout.
 
 A return payout always goes to the PayPal account that paid. PP reads that account from PayPal when it checks the payment (BOOK-01), so CP does not send a payout email.
 
@@ -396,29 +405,31 @@ A return payout always goes to the PayPal account that paid. PP reads that accou
 
 ## 4. API Overview
 
-The following interfaces are proposed to satisfy the cross-subsystem responsibilities.
+These are all the calls and messages between CP and PP.
 
-The exact paths and methods are design decisions rather than fixed SRS requirements.
+**Locked** means the path, field names, types, required or optional, allowed values and error codes in §3 and §5 no longer change. Any change needs a new contract version that both teams approve. The lock takes effect when both teams approve v1.0.
 
-| ID | Method | Endpoint | Provider | Consumer |
-|---|---|---|---|---|
-| SEARCH-01 | POST | `/providers/search` | PP | CP |
-| SEARCH-02 | GET | `/branches/{branchId}/rooms` | PP | CP |
-| SEARCH-03 | GET | `/rooms/{roomId}` | PP | CP |
-| BOOK-00 | POST | `/bookings/quote` | PP | CP |
-| BOOK-01 | POST | `/bookings` | PP | CP |
-| BOOK-02 | GET | `/bookings/{bookingId}` | PP | CP |
-| BOOK-03 | POST | `/bookings/{bookingId}/cancellation-requests` | PP | CP |
-| BOOK-04 | POST | `/booking-outcomes` | CP | PP |
-| BOOK-05 | GET | `/customers/{customerId}/bookings` | PP | CP |
-| RATING-01 | GET | `/providers/{providerId}/ratings` | CP | PP |
-| RATING-02 | POST | `/rating-summaries/batch` | CP | PP |
-| EVENT-01 | STOMP SEND | `/app/events.recommendation-requests` | PP | CP |
-| EVENT-02 | STOMP reply | `/user/queue/event.recommendations` | PP | CP |
+| ID | Method | Endpoint | Provider | Consumer | Fields |
+|---|---|---|---|---|---|
+| SEARCH-01 | POST | `/providers/search` | PP | CP | Locked in v1.0 |
+| SEARCH-02 | GET | `/branches/{branchId}/rooms` | PP | CP | Locked in v1.0 |
+| SEARCH-03 | GET | `/rooms/{roomId}` | PP | CP | Locked in v1.0 |
+| BOOK-00 | POST | `/bookings/quote` | PP | CP | Locked in v1.0 |
+| BOOK-01 | POST | `/bookings` | PP | CP | Locked in v1.0 |
+| BOOK-02 | GET | `/bookings/{bookingId}` | PP | CP | Locked in v1.0 |
+| BOOK-03 | POST | `/bookings/{bookingId}/cancellation-requests` | PP | CP | Locked in v1.0 |
+| BOOK-04 | POST | `/booking-outcomes` | CP | PP | Locked in v1.0 |
+| BOOK-05 | GET | `/customers/{customerId}/bookings` | PP | CP | Locked in v1.0 |
+| RATING-01 | GET | `/providers/{providerId}/ratings` | CP | PP | Locked in v1.0 |
+| RATING-02 | POST | `/rating-summaries/batch` | CP | PP | Locked in v1.0 |
+| EVENT-01 | STOMP SEND | `/app/events.recommendation-requests` | PP | CP | Locked in v1.0 |
+| EVENT-02 | STOMP reply | `/user/queue/event.recommendations` | PP | CP | Locked in v1.0 |
 
 The REST paths above are relative to the corresponding backend's `/partner/v1` base URL. EVENT-01 and EVENT-02 are STOMP destinations on PP's live connection `wss://{provider-backend-host}/partner/v1/live` (§5.13).
 
 An additional cross-squad PMS agreement is required for cross-ecosystem services.
+
+**Review eligibility (D15)** has no endpoint of its own. CP works it out from the customer's bookings (BOOK-05, §5.5a).
 
 ---
 
@@ -431,7 +442,8 @@ An additional cross-squad PMS agreement is required for cross-ecosystem services
 **Method:** POST  
 **Endpoint:** `/partner/v1/providers/search`  
 **Protocol:** HTTPS REST  
-**Authentication:** CP_SERVICE
+**Authentication:** CP_SERVICE  
+**Fields:** Locked in v1.0
 
 **Purpose:**
 
@@ -570,7 +582,9 @@ Provider Portal performs authoritative multi-field Full-Text Search (FTS).
 **Provider:** PP  
 **Consumer:** CP  
 **Method:** GET  
-**Endpoint:** `/partner/v1/branches/{branchId}/rooms`
+**Endpoint:** `/partner/v1/branches/{branchId}/rooms`  
+**Authentication:** CP_SERVICE  
+**Fields:** Locked in v1.0
 
 **Purpose:** Retrieve the room listings of the branch the customer picked from the SEARCH-01 results (D08).
 
@@ -676,7 +690,7 @@ The same path and query values as JSON (a GET request has no body):
 - Quantity must reflect authoritative provider-side inventory.
 - Images and room classifications must match provider records.
 - Paging follows the same rules as SEARCH-01 (D12).
-- An unknown `branchId` returns HTTP `404`.
+- An unknown `branchId` returns `404 NOT_FOUND`.
 
 **Related Requirements:** CP-SEARCH-S03, PP-SEARCH-S03.
 
@@ -687,19 +701,31 @@ The same path and query values as JSON (a GET request has no body):
 **Provider:** PP  
 **Consumer:** CP  
 **Method:** GET  
-**Endpoint:** `/partner/v1/rooms/{roomId}`
+**Endpoint:** `/partner/v1/rooms/{roomId}`  
+**Authentication:** CP_SERVICE  
+**Fields:** Locked in v1.0
 
 **Purpose:** Retrieve detailed information about a selected room.
 
 #### Request Fields
 
-| Field | Type | Required |
-|---|---|---|
-| roomId | string | Yes |
-| checkIn | string (date) | No |
-| checkOut | string (date) | No |
+Path and query parameters:
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| roomId | string | Yes | Path value: `roomId` from SEARCH-02 |
+| checkIn | string (date) | No | Check-in date. Send it together with `checkOut` |
+| checkOut | string (date) | No | Check-out date, after `checkIn` |
 
 #### Example Request
+
+```http
+GET /partner/v1/rooms/room-101?checkIn=2026-12-10&checkOut=2026-12-12
+Authorization: Bearer <CP-service-token>
+Accept: application/json
+```
+
+The same path and query values as JSON (a GET request has no body):
 
 ```json
 {
@@ -711,20 +737,20 @@ The same path and query values as JSON (a GET request has no body):
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| roomId | string |
-| providerId | string |
-| roomName | string |
-| bedType | string |
-| availableQuantity | integer |
-| pricePerNight | Money |
-| imageUrls | string[] |
-| amenities | string[] |
-| discountPolicyId | string or null |
-| description | string |
-| branchAddress | string |
-| city | string |
+| Field | Type | Description |
+|---|---|---|
+| roomId | string | Room listing |
+| providerId | string | Provider that owns the room |
+| roomName | string | Room listing name |
+| bedType | string | Bed type code (§3.6) |
+| availableQuantity | integer | Rooms free for the whole stay, or all rooms of this listing when no dates are sent |
+| pricePerNight | Money | Price per night, before any discount |
+| imageUrls | string[] | Room images; `[]` when there are none |
+| amenities | string[] | Service codes (§3.6) |
+| discountPolicyId | string or null | Premium discount on this room; `null` when there is none. For information only: BOOK-00 gives the price |
+| description | string or null | Room description; `null` when the provider wrote none |
+| branchAddress | string | Branch street address |
+| city | string | City of the branch |
 
 #### Example Response
 
@@ -752,6 +778,26 @@ The same path and query values as JSON (a GET request has no body):
 }
 ```
 
+#### Example Error
+
+`404 Not Found`: there is no such room.
+
+```json
+{
+  "code": "NOT_FOUND",
+  "message": "Room not found",
+  "correlationId": "req-2007"
+}
+```
+
+#### Business Rules
+
+- An unknown or no longer offered `roomId` returns `404 NOT_FOUND`.
+- Wrong dates return `400 VALIDATION_FAILED`, as in SEARCH-01.
+- When dates are sent, `availableQuantity` counts the rooms free for the whole stay (D11, same rule as SEARCH-01). It is `0` when the room is full; the room is still returned.
+
+**Related Requirements:** CP-SEARCH-S03, PP-SEARCH-S03.
+
 ---
 
 ### 5.3a BOOK-00 — Price Quote and Room Hold
@@ -760,22 +806,24 @@ The same path and query values as JSON (a GET request has no body):
 **Consumer:** CP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/bookings/quote`<br>
-**Authentication:** CP_SERVICE
+**Authentication:** CP_SERVICE<br>
+**Fields:** Locked in v1.0
 
 **Purpose:** PP calculates and locks the price and percentage discount, and holds the requested rooms for 15 minutes before payment. CP pays the returned total; it does not calculate prices using DISCOUNT-01.
 
 #### Request Fields
 
-| Field | Type | Required |
-|---|---|---|
-| customerId | string | Yes |
-| membershipTier | string (enum: `STANDARD`, `PREMIUM`) | Yes |
-| roomId | string | Yes |
-| checkIn | string (date) | Yes |
-| checkOut | string (date) | Yes |
-| roomQuantity | integer | Yes |
-| adults | integer | Yes |
-| children | integer | Yes |
+| Field | Type | Required | Description |
+|---|---|---|---|
+| customerId | string | Yes | CP customer asking for the price, at most 255 characters |
+| membershipTier | string (enum: `STANDARD`, `PREMIUM`) | Yes | Customer's membership now |
+| roomId | string | Yes | `roomId` from SEARCH-02 |
+| checkIn | string (date) | Yes | Check-in date, not in the past at the property |
+| checkOut | string (date) | Yes | Check-out date, after `checkIn` |
+| roomQuantity | integer | Yes | Rooms to book, at least 1 |
+| adults | integer | Yes | At least 1 |
+| children | integer | Yes | 0 or more |
+| quoteId | string or null | No | Only to check an earlier quote again before paying (see the rules below). Left out or `null` for a new quote |
 
 CP supplies membership in the authenticated request. PP trusts the authorized CP service as the membership owner and does not call MEMBER-01. A customer-supplied ID or tier without service authorization is insufficient.
 
@@ -796,16 +844,16 @@ CP supplies membership in the authenticated request. PP trusts the authorized CP
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| quoteId | string |
-| expiresAt | string (timestamp) |
-| nights | integer |
-| subtotal | Money |
-| discount | Money |
-| total | Money |
-| discountPolicyId | string or null |
-| payeeMerchantId | string |
+| Field | Type | Description |
+|---|---|---|
+| quoteId | string | Quote ID, starting with `US-` or `CA-` |
+| expiresAt | string (timestamp) | When the hold ends, 15 minutes after the quote was made |
+| nights | integer | Number of nights |
+| subtotal | Money | Price before the discount |
+| discount | Money | Discount amount; `0.00` when there is none |
+| total | Money | Amount CP must charge |
+| discountPolicyId | string or null | Applied discount package, if any |
+| payeeMerchantId | string | PayPal merchant ID of the hotel to pay |
 
 #### Example Response — 201 Created
 
@@ -833,9 +881,11 @@ CP supplies membership in the authenticated request. PP trusts the authorized CP
 
 #### Business Rules
 
-- Validate `checkOut > checkIn`, positive `roomQuantity` and `adults`, non-negative `children`, and `roomQuantity <= adults + children`. Quantity exceeding guests returns `422 QUANTITY_EXCEEDS_GUESTS`.
+- Validate `checkOut > checkIn`, positive `roomQuantity` and `adults`, non-negative `children`, and `roomQuantity <= adults + children`. A `checkIn` before today in the property's local calendar returns `400 VALIDATION_FAILED`, like any other wrong value. Quantity exceeding guests returns `422 QUANTITY_EXCEEDS_GUESTS`.
 - Resolve provider, branch and country from the room listing. Route the quote to that country's booking shard. Quote IDs use a `US-` or `CA-` UUID prefix.
 - PP checks overlapping pending/confirmed bookings and live holds over `[checkIn, checkOut)` and saves the quote/hold as one operation, so concurrent requests cannot reserve the same remaining rooms. Held rooms are excluded from availability until expiry or consumption. A new quote replaces that customer's earlier unused hold for the same room.
+- An unknown room, a room with too few left for the dates, or a hotel that cannot take PayPal payments yet returns `409 ROOM_NOT_AVAILABLE`.
+- **Checking a quote again:** CP may send the same request with the earlier `quoteId` just before payment. PP returns `201` with the same quote and the same `expiresAt`; the hold is not made longer. If the quote has expired it returns `422 QUOTE_EXPIRED`. If any detail differs, or the quote was already used, it returns `422 QUOTE_MISMATCH`.
 - Lock the quote's percentage discount and Money values using §3.7. CP charges exactly `total` to `payeeMerchantId` through PayPal, creating the PayPal order with `custom_id` set to `quoteId`, then calls BOOK-01 with `quoteId` and the verified capture reference.
 - An expired hold stops reserving inventory; CP must not start a new payment against an expired quote. A consumed quote cannot create a second booking. BOOK-01 defines recovery for payment already captured when the hold expires.
 - Pending bookings do not automatically expire; only quote holds have the 15-minute expiry.
@@ -862,7 +912,8 @@ No payout is initiated by this pre-payment quote failure. For verified payment f
 **Consumer:** CP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/bookings`<br>
-**Authentication:** CP_SERVICE
+**Authentication:** CP_SERVICE<br>
+**Fields:** Locked in v1.0
 
 **Purpose:** Create the authoritative reservation after successful PayPal sandbox payment, consuming the quote and reserving inventory for receptionist approval.
 
@@ -870,13 +921,13 @@ No payout is initiated by this pre-payment quote failure. For verified payment f
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| requestId | string | Yes | Stable identifier reused on retries of this request. |
+| requestId | string | Yes | Stable identifier reused on retries of this request. At most 255 characters. |
 | quoteId | string | Yes | Quote from BOOK-00; supplies customer, membership, room, dates, guests and price. |
-| paymentReference | string | Yes | Successful PayPal capture ID. |
-| payerOrderId | string | Yes | CP payment order reference. |
-| customerEmail | string | Yes | Contact email for the receptionist. |
-| customerPhone | string | Yes | International dialing code and digits. |
-| customerCountryOfResidence | string | Yes | Residence supplied by CP. |
+| paymentReference | string | Yes | Successful PayPal capture ID. At most 255 characters. |
+| payerOrderId | string | Yes | PayPal order ID of that payment. At most 255 characters. |
+| customerEmail | string | Yes | Contact email for the receptionist. A valid address, at most 254 characters. |
+| customerPhone | string | Yes | `+`, then 2–15 digits with no spaces, the first not 0: `^\+[1-9][0-9]{1,14}$`. |
+| customerCountryOfResidence | string | Yes | Two-letter ISO 3166-1 country code, e.g. `US`. |
 
 Room, provider, dates, quantities, membership and discount fields are read from the quote rather than resubmitted. If supplied redundantly, they must match the quote; a mismatch returns `422 QUOTE_MISMATCH`. CP must only submit a quote belonging to the authenticated customer. Birthday and passport data are not sent.
 
@@ -890,7 +941,7 @@ Room, provider, dates, quantities, membership and discount fields are read from 
   "payerOrderId": "order-444",
   "customerEmail": "guest@example.com",
   "customerPhone": "+12125550123",
-  "customerCountryOfResidence": "United States"
+  "customerCountryOfResidence": "US"
 }
 ```
 
@@ -932,7 +983,7 @@ The response is `BookingDetail` (§3.7). A first successful creation returns `20
   "discountPolicyId": "discount-7",
   "customerEmail": "guest@example.com",
   "customerPhone": "+12125550123",
-  "customerCountryOfResidence": "United States",
+  "customerCountryOfResidence": "US",
   "paymentReference": "sandbox-capture-555",
   "payerOrderId": "order-444",
   "bookingStatus": "PENDING_RECEPTIONIST",
@@ -950,14 +1001,15 @@ The response is `BookingDetail` (§3.7). A first successful creation returns `20
 #### Business Rules
 
 1. CP captures payment before calling BOOK-01. PP verifies the capture, payee, amount and currency through Payment; amount and currency must match the stored quote. Do not trust an unverified payment reference.
-2. CP creates the PayPal order with `custom_id` set to the BOOK-00 `quoteId`. If the payment's `custom_id` is not the `quoteId` in this request, PP returns `422 PAYMENT_NOT_VERIFIED` and starts no payout. The payment still belongs to its own quote, so CP sends BOOK-01 again with that quote.
+2. CP creates the PayPal order with `custom_id` set to the BOOK-00 `quoteId`. If the payment's `custom_id` is not the `quoteId` in this request, PP returns `422 PAYMENT_NOT_VERIFIED` and starts no payout. The payment still belongs to its own quote, so CP sends BOOK-01 again with that quote. The customer must pay with a PayPal account, because the money can only be returned to one. A payment with no PayPal payer ID returns the same error, so CP's checkout must ask the customer to log in to PayPal.
 3. Any return payout goes to the PayPal account that paid. PP reads it from PayPal when it checks the payment.
 4. PP uses the quote once and creates the booking in the same operation, replacing its hold rather than counting both. Concurrent requests cannot book the same remaining rooms.
 5. The new reservation is `PENDING_RECEPTIONIST` on the API (`PENDING` in the database). Only receptionist approval changes it to `CONFIRMED`, without another charge. Pending reservations never automatically expire; a quote hold does expire after 15 minutes.
 6. Reuse `requestId` when retrying. If a call times out, CP sends it again with the same `requestId` and the same body until it gets an answer. PP checks for a previous result before checking whether the quote has expired or has already been used. The same ID and same request content returns the stored outcome (the booking, or the error with its payout), never a second booking or a second payout; the same ID with different content returns `409 DUPLICATE_REQUEST_CONFLICT`. Each request ID, payment reference and quote ID can create at most one booking. A payment already used by another request returns `409 PAYMENT_ALREADY_USED`.
 7. If payment was captured but the hold expired, PP rechecks availability while preventing concurrent requests from taking the same remaining rooms. Expiry alone does not mean the room is gone. If inventory is still available, PP creates the booking at the locked quote price. If inventory is unavailable, PP initiates a separate full return payout and returns `409 ROOM_NOT_AVAILABLE` with the payout tracking reference and actual status. This is not a successful booking and must not be represented as one.
 8. When retrying a failed booking after payment, PP uses the quote and original payment reference to find the existing payout and return the recorded outcome without sending money again. A pending payout is not a completed return of money. Authentication, payment-verification and validation failures are reported by their own error codes, not ROOM_NOT_AVAILABLE.
-9. PP saves booking changes together with their BOOK-04 notices, sends the notices promptly and retries delivery if CP is unavailable.
+9. If PP cannot reach PayPal to check the payment, it returns `503 PAYMENT_SERVICE_UNAVAILABLE` and saves nothing. CP sends the same request again, with the same `requestId`, and must not charge the customer again.
+10. PP saves booking changes together with their BOOK-04 notices, sends the notices promptly and retries delivery if CP is unavailable.
 
 #### Example Error — 409 Conflict after verified payment
 
@@ -971,7 +1023,7 @@ The response is `BookingDetail` (§3.7). A first successful creation returns `20
 }
 ```
 
-Other failures: `422 QUOTE_MISMATCH`, `422 PAYMENT_NOT_VERIFIED`, `422 PAYMENT_AMOUNT_MISMATCH`, `409 DUPLICATE_REQUEST_CONFLICT`, `409 PAYMENT_ALREADY_USED`; all use BookingError (§3.7).
+Other failures: `400 VALIDATION_FAILED`, `422 QUOTE_MISMATCH`, `422 PAYMENT_NOT_VERIFIED`, `422 PAYMENT_AMOUNT_MISMATCH`, `409 DUPLICATE_REQUEST_CONFLICT`, `409 PAYMENT_ALREADY_USED`, `503 PAYMENT_SERVICE_UNAVAILABLE`; all use BookingError (§3.7).
 
 #### Example Error — 422 Quote Mismatch
 
@@ -993,7 +1045,8 @@ Other failures: `422 QUOTE_MISMATCH`, `422 PAYMENT_NOT_VERIFIED`, `422 PAYMENT_A
 **Consumer:** CP<br>
 **Method:** GET<br>
 **Endpoint:** `/partner/v1/bookings/{bookingId}`<br>
-**Authentication:** CP_SERVICE
+**Authentication:** CP_SERVICE<br>
+**Fields:** Locked in v1.0
 
 **Purpose:** Retrieve the authoritative booking and actual payout outcome for the authorized customer.
 
@@ -1052,7 +1105,7 @@ The response is `BookingDetail` (§3.7). Reservation and payout states are indep
   "discountPolicyId": "discount-7",
   "customerEmail": "guest@example.com",
   "customerPhone": "+12125550123",
-  "customerCountryOfResidence": "United States",
+  "customerCountryOfResidence": "US",
   "paymentReference": "sandbox-capture-555",
   "payerOrderId": "order-444",
   "bookingStatus": "CONFIRMED",
@@ -1087,7 +1140,8 @@ The response is `BookingDetail` (§3.7). Reservation and payout states are indep
 **Consumer:** CP<br>
 **Method:** GET<br>
 **Endpoint:** `/partner/v1/customers/{customerId}/bookings`<br>
-**Authentication:** CP_SERVICE
+**Authentication:** CP_SERVICE<br>
+**Fields:** Locked in v1.0
 
 **Purpose:** Supply PP-owned booking data for CP to display Pending & Active, Not Reviewed and Past groups (CP-BOOK-S02).
 
@@ -1098,7 +1152,7 @@ The response is `BookingDetail` (§3.7). Reservation and payout states are indep
 | customerId | string | Path | Yes |
 | providerId | string | Query | No; restrict to one provider |
 | cursor | string | Query | No; omit for first page |
-| limit | integer | Query | No; default 20, positive integer |
+| limit | integer | Query | No; bookings per page, 1–50. Default 20 |
 
 GET has no JSON request body. Pass nextCursor unchanged to fetch the next page with the same filters.
 
@@ -1153,7 +1207,7 @@ Accept: application/json
       "discountPolicyId": "discount-7",
       "customerEmail": "guest@example.com",
       "customerPhone": "+12125550123",
-      "customerCountryOfResidence": "United States",
+      "customerCountryOfResidence": "US",
       "paymentReference": "sandbox-capture-555",
       "payerOrderId": "order-444",
       "bookingStatus": "PENDING_RECEPTIONIST",
@@ -1177,7 +1231,8 @@ Accept: application/json
 - PP sends BOOK-04 promptly after booking/payout changes. CP uses the notice to refresh or invalidate affected cached records/lists, de-duplicates eventId and avoids replacing newer data with a lower `version`. On a cache miss or when reconciling after missed notices, CP reloads from BOOK-05 or BOOK-02. No booking-cache TTL is prescribed here; the 10-minute rating cache is a different feature.
 - Lists span both US and Canada shards when needed, merge in deterministic newest-created-first order with bookingId as tie-break, and use an opaque cursor. nextCursor is null on the final page. Empty results return an empty array.
 - Workflow archiving only hides a booking from PP's receptionist work list. It does not cancel it, release rooms or remove it from CP's customer list.
-- CP derives review eligibility from the customer's CONFIRMED bookings: the property's local date must be on or after checkIn. Reviews apply to the provider, not a physical room. CP continues to enforce its own review creation/edit/archive rules. A separate review-eligibility API call is not used.
+- CP derives review eligibility from the customer's CONFIRMED bookings: the property's local date must be on or after checkIn. Reviews apply to the provider, not a physical room. CP continues to enforce its own review creation/edit/archive rules. **Decided for v1.0 (D15):** there is no separate review-eligibility endpoint, because this list has everything CP needs.
+- If PP cannot look up a branch's city and time zone, BOOK-02 and BOOK-05 return `503 SERVICE_UNAVAILABLE`.
 - PP verifies CP service access and the requested customer scope. Customer contact/payout details must not be exposed to another customer.
 
 #### Example Error — 400 Bad Request
@@ -1185,7 +1240,7 @@ Accept: application/json
 ```json
 {
   "code": "VALIDATION_FAILED",
-  "message": "limit must be a positive integer.",
+  "message": "limit must be between 1 and 50.",
   "correlationId": "req-1001"
 }
 ```
@@ -1200,7 +1255,8 @@ Accept: application/json
 **Consumer:** CP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/bookings/{bookingId}/cancellation-requests`<br>
-**Authentication:** CP_SERVICE
+**Authentication:** CP_SERVICE<br>
+**Fields:** Locked in v1.0
 
 **Purpose:** Let an authorized customer cancel a booking through Customer Portal. PP cancels the reservation, releases the rooms and starts a separate payout that returns the full amount to the customer.
 
@@ -1297,7 +1353,8 @@ Only the fields that change are shown; every other `BookingDetail` field is retu
 **Consumer/Caller:** PP<br>
 **Method:** POST<br>
 **Endpoint:** `/partner/v1/booking-outcomes`<br>
-**Authentication:** PP_SERVICE
+**Authentication:** PP_SERVICE<br>
+**Fields:** Locked in v1.0
 
 **Purpose:** Tell CP when a booking is approved or cancelled, and what happened to a return payout. CP also uses it to update or clear its booking cache. The booking is sent as `BookingDetail` (§3.7).
 
@@ -1362,7 +1419,7 @@ All fields are present; nullable fields are explicitly `null`.
     "discountPolicyId": "discount-7",
     "customerEmail": "guest@example.com",
     "customerPhone": "+12125550123",
-    "customerCountryOfResidence": "United States",
+    "customerCountryOfResidence": "US",
     "paymentReference": "sandbox-capture-555",
     "payerOrderId": "order-444",
     "bookingStatus": "CANCELLED",
@@ -1405,10 +1462,10 @@ All fields are present; nullable fields are explicitly `null`.
 
 #### Response Fields
 
-| Field | Type |
-|---|---|
-| accepted | boolean |
-| eventId | string |
+| Field | Type | Description |
+|---|---|---|
+| accepted | boolean | `true` when CP has saved the notice, also for a repeat |
+| eventId | string | Copied from the request |
 
 #### Example Response — 200 OK
 
@@ -1448,7 +1505,9 @@ All fields are present; nullable fields are explicitly `null`.
 **Provider:** CP  
 **Consumer:** PP  
 **Method:** GET  
-**Endpoint:** `/partner/v1/providers/{providerId}/ratings`
+**Endpoint:** `/partner/v1/providers/{providerId}/ratings`  
+**Authentication:** PP_SERVICE  
+**Fields:** Locked in v1.0
 
 **Purpose:**
 
@@ -1631,7 +1690,9 @@ This example shows two of the preset options.
 **Provider:** CP  
 **Consumer:** PP  
 **Method:** POST  
-**Endpoint:** `/partner/v1/rating-summaries/batch`
+**Endpoint:** `/partner/v1/rating-summaries/batch`  
+**Authentication:** PP_SERVICE  
+**Fields:** Locked in v1.0
 
 **Purpose:** EVENT-02 needs ratings to pick the top two (PP-EVENT-S02). CP owns the ratings and PP must not recalculate them (PP-RATING-S01), so PP asks for many providers in one request (D13).
 
@@ -1724,7 +1785,9 @@ Not part of v1.0. The price quote (BOOK-00, §5.3a) already includes any discoun
 **Consumer:** CP  
 **Method:** STOMP `SEND`  
 **Destination:** `/app/events.recommendation-requests`  
-**Protocol:** STOMP over WebSocket, on CP's existing EVENT-02 connection (§5.13)
+**Protocol:** STOMP over WebSocket, on CP's existing EVENT-02 connection (§5.13)  
+**Authentication:** CP_SERVICE  
+**Fields:** Locked in v1.0
 
 **Purpose:**
 
@@ -1809,7 +1872,9 @@ If the message is not valid, for example the city is missing, PP sends a STOMP `
 **Consumer/Receiver:** CP  
 **Protocol:** Real-time Socket: STOMP over WebSocket (Spring WebSocket on PP)  
 **Connection address:** `wss://{provider-backend-host}/partner/v1/live`  
-**Destination (CP subscribes):** `/user/queue/event.recommendations`
+**Destination (CP subscribes):** `/user/queue/event.recommendations`  
+**Authentication:** CP_SERVICE  
+**Fields:** Locked in v1.0
 
 **Purpose:**
 
