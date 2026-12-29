@@ -211,7 +211,7 @@ Example monetary value:
 
 All amounts are in USD. PP owns quote calculation and rounding. See §3.7 for the Money and date rules.
 
-**Fields in responses and messages:** every field listed in §5 is always present. It can be `null` only when its type says `or null`. Fields marked as optional in §3.5 and §3.7 are the only ones that may be missing. The receiver ignores fields it does not know.
+**Fields in responses and messages:** every field listed in §5 is always present. It can be `null` only when its type says `or null`. Fields marked as optional in §3.5 and §3.7 are the only ones that may be missing. The receiver ignores fields it does not know, except in a BOOK-01 request, where every extra field must match the quote (§5.4).
 
 **IDs** are plain text. The receiver must not rely on their format.
 
